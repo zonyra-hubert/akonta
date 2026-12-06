@@ -1,0 +1,6 @@
+{
+  "name": "paystack-mcp",
+  "version": "0.0.0",
+  "private": true,
+  "description": "MCP server exposing read-only Paystack tools (built on day 18)"
+}
