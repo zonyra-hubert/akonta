@@ -20,6 +20,7 @@ model Business {
   accounts       Account[]
   journalEntries JournalEntry[]
   customers      Customer[]
+  invoices       Invoice[]
 
   @@map("businesses")
 }
@@ -105,9 +106,42 @@ model Customer {
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
 
-  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business Business  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  invoices Invoice[]
 
   @@unique([businessId, email])
   @@index([businessId, name])
   @@map("customers")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  OPEN
+  PAID
+  VOID
+}
+
+model Invoice {
+  id                String        @id @default(cuid())
+  businessId        String        @map("business_id")
+  customerId        String        @map("customer_id")
+  number            String
+  status            InvoiceStatus @default(DRAFT)
+  description       String?
+  amountPesewas     Int           @map("amount_pesewas")
+  amountPaidPesewas Int           @default(0) @map("amount_paid_pesewas")
+  currency          String        @default("GHS") @db.Char(3)
+  issuedAt          DateTime?     @map("issued_at")
+  dueDate           DateTime?     @map("due_date") @db.Date
+  paidAt            DateTime?     @map("paid_at")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  customer Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@unique([businessId, number])
+  @@index([businessId, status])
+  @@index([customerId])
+  @@map("invoices")
 }
