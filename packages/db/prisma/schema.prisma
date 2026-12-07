@@ -19,6 +19,7 @@ model Business {
 
   accounts       Account[]
   journalEntries JournalEntry[]
+  customers      Customer[]
 
   @@map("businesses")
 }
@@ -93,4 +94,20 @@ model JournalLine {
   @@index([entryId])
   @@index([accountId])
   @@map("journal_lines")
+}
+
+model Customer {
+  id         String   @id @default(cuid())
+  businessId String   @map("business_id")
+  name       String
+  email      String?
+  phone      String?
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@unique([businessId, email])
+  @@index([businessId, name])
+  @@map("customers")
 }
