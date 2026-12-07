@@ -17,7 +17,8 @@ model Business {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  accounts Account[]
+  accounts       Account[]
+  journalEntries JournalEntry[]
 
   @@map("businesses")
 }
@@ -41,9 +42,55 @@ model Account {
   createdAt  DateTime    @default(now()) @map("created_at")
   updatedAt  DateTime    @updatedAt @map("updated_at")
 
-  business Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  business Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  lines    JournalLine[]
 
   @@unique([businessId, code])
   @@index([businessId, type])
   @@map("accounts")
+}
+
+enum EntrySide {
+  DEBIT
+  CREDIT
+}
+
+enum JournalSource {
+  MANUAL
+  PAYMENT
+  INVOICE
+  ADJUSTMENT
+}
+
+model JournalEntry {
+  id             String        @id @default(cuid())
+  businessId     String        @map("business_id")
+  occurredAt     DateTime      @map("occurred_at")
+  description    String
+  source         JournalSource @default(MANUAL)
+  idempotencyKey String?       @map("idempotency_key")
+  createdAt      DateTime      @default(now()) @map("created_at")
+
+  business Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  lines    JournalLine[]
+
+  @@unique([businessId, idempotencyKey])
+  @@index([businessId, occurredAt])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id            String    @id @default(cuid())
+  entryId       String    @map("entry_id")
+  accountId     String    @map("account_id")
+  side          EntrySide
+  amountPesewas Int       @map("amount_pesewas")
+  memo          String?
+
+  entry   JournalEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account Account      @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([entryId])
+  @@index([accountId])
+  @@map("journal_lines")
 }
