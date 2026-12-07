@@ -1,3 +1,4 @@
+export { createPrismaClient, disconnectPrisma, getPrisma } from "./client.js";
 export { Prisma, PrismaClient } from "./generated/client.js";
 export {
   AccountType,
