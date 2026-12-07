@@ -16,3 +16,10 @@ export type {
   JournalLine,
   Payment,
 } from "./generated/client.js";
+export {
+  DEFAULT_CHART_OF_ACCOUNTS,
+  SYSTEM_ACCOUNT_CODES,
+  defaultAccountsFor,
+  type AccountTemplate,
+  type SystemAccountKey,
+} from "./chart-of-accounts.js";
