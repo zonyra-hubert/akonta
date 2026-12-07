@@ -29,16 +29,19 @@ packages/
 
 ## Getting started
 
-Requirements: Node 20+ and pnpm.
+Requirements: Node 22+, pnpm and PostgreSQL 16.
 
 ```bash
 pnpm install
-cp .env.example .env
+cp .env.example .env      # set DATABASE_URL to your Postgres database
+pnpm db:migrate           # create the tables
 pnpm dev
 ```
 
 - Web: http://localhost:3000
-- API health check: http://localhost:4000/health
+- API health check: http://localhost:4000/health (reports `database: "up"` once Postgres is reachable)
+
+Database commands (`db:generate`, `db:migrate`, `db:deploy`, `db:studio`) and the schema conventions are documented in [packages/db](./packages/db/README.md).
 
 ## Scope
 
