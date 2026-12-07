@@ -6,13 +6,21 @@ generator client {
   importFileExtension = "js"
 }
 
+// Conventions
+// - Money is always an integer number of pesewas (1 GHS = 100 pesewas). Never floats.
+// - Every row belongs to exactly one business; queries must always filter by businessId.
+// - Financial records are never cascade-deleted (ON DELETE RESTRICT); void or reverse instead.
+// - Tables and columns are snake_case in Postgres, camelCase in TypeScript.
+
 datasource db {
   provider = "postgresql"
 }
 
+/// The tenant. Every other record belongs to exactly one business.
 model Business {
   id        String   @id @default(cuid())
   name      String
+  /// ISO 4217 code. Only GHS is supported for now.
   currency  String   @default("GHS") @db.Char(3)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -26,6 +34,8 @@ model Business {
   @@map("businesses")
 }
 
+/// The five account classes of double-entry bookkeeping.
+/// ASSET and EXPENSE accounts grow with debits; the rest grow with credits.
 enum AccountType {
   ASSET
   LIABILITY
@@ -34,13 +44,17 @@ enum AccountType {
   EXPENSE
 }
 
+/// One line of a business's chart of accounts.
 model Account {
   id         String      @id @default(cuid())
   businessId String      @map("business_id")
+  /// Short numeric code, unique per business (e.g. "4000" for sales revenue).
   code       String
   name       String
   type       AccountType
+  /// Posted to automatically by the app; owners cannot archive it.
   isSystem   Boolean     @default(false) @map("is_system")
+  /// Set instead of deleting, so historic journal lines keep their account.
   archivedAt DateTime?   @map("archived_at")
   createdAt  DateTime    @default(now()) @map("created_at")
   updatedAt  DateTime    @updatedAt @map("updated_at")
@@ -53,11 +67,13 @@ model Account {
   @@map("accounts")
 }
 
+/// Which column of the ledger a journal line sits in.
 enum EntrySide {
   DEBIT
   CREDIT
 }
 
+/// What produced a journal entry, for filtering and audit.
 enum JournalSource {
   MANUAL
   PAYMENT
@@ -65,12 +81,17 @@ enum JournalSource {
   ADJUSTMENT
 }
 
+/// An atomic, balanced ledger transaction: the sum of its DEBIT lines equals the sum of its
+/// CREDIT lines. Entries are immutable once posted; mistakes are corrected with new entries.
 model JournalEntry {
   id             String        @id @default(cuid())
   businessId     String        @map("business_id")
+  /// When the business event happened (not when it was recorded).
   occurredAt     DateTime      @map("occurred_at")
   description    String
   source         JournalSource @default(MANUAL)
+  /// Caller-supplied key (e.g. "paystack:charge.success:<reference>"). Unique per business,
+  /// so posting the same event twice is rejected by the database.
   idempotencyKey String?       @map("idempotency_key")
   createdAt      DateTime      @default(now()) @map("created_at")
 
@@ -83,11 +104,13 @@ model JournalEntry {
   @@map("journal_entries")
 }
 
+/// One debit or credit against one account inside a journal entry.
 model JournalLine {
   id            String    @id @default(cuid())
   entryId       String    @map("entry_id")
   accountId     String    @map("account_id")
   side          EntrySide
+  /// Always positive (enforced by a CHECK constraint); `side` carries the direction.
   amountPesewas Int       @map("amount_pesewas")
   memo          String?
 
@@ -99,11 +122,14 @@ model JournalLine {
   @@map("journal_lines")
 }
 
+/// Someone who pays the business.
 model Customer {
   id         String   @id @default(cuid())
   businessId String   @map("business_id")
   name       String
+  /// Optional, but unique within a business when present.
   email      String?
+  /// Free text so mobile money numbers keep their original formatting.
   phone      String?
   createdAt  DateTime @default(now()) @map("created_at")
   updatedAt  DateTime @updatedAt @map("updated_at")
@@ -117,6 +143,7 @@ model Customer {
   @@map("customers")
 }
 
+/// DRAFT -> OPEN when issued -> PAID when fully settled; VOID cancels an invoice.
 enum InvoiceStatus {
   DRAFT
   OPEN
@@ -124,17 +151,21 @@ enum InvoiceStatus {
   VOID
 }
 
+/// A request for payment sent to a customer.
 model Invoice {
   id                String        @id @default(cuid())
   businessId        String        @map("business_id")
   customerId        String        @map("customer_id")
+  /// Human-facing number, unique per business (e.g. "INV-0001").
   number            String
   status            InvoiceStatus @default(DRAFT)
   description       String?
   amountPesewas     Int           @map("amount_pesewas")
+  /// Running total of successful payments; supports partial payment.
   amountPaidPesewas Int           @default(0) @map("amount_paid_pesewas")
   currency          String        @default("GHS") @db.Char(3)
   issuedAt          DateTime?     @map("issued_at")
+  /// A calendar date with no time zone.
   dueDate           DateTime?     @map("due_date") @db.Date
   paidAt            DateTime?     @map("paid_at")
   createdAt         DateTime      @default(now()) @map("created_at")
@@ -150,6 +181,7 @@ model Invoice {
   @@map("invoices")
 }
 
+/// Mirrors the Paystack transaction status.
 enum PaymentStatus {
   PENDING
   SUCCESS
@@ -158,17 +190,22 @@ enum PaymentStatus {
   REVERSED
 }
 
+/// A Paystack transaction. A SUCCESS payment produces exactly one journal entry.
 model Payment {
   id             String        @id @default(cuid())
   businessId     String        @map("business_id")
   customerId     String?       @map("customer_id")
   invoiceId      String?       @map("invoice_id")
+  /// Set once the payment has been posted to the ledger.
   journalEntryId String?       @unique @map("journal_entry_id")
+  /// Paystack transaction reference, unique per business.
   reference      String
   status         PaymentStatus @default(PENDING)
   amountPesewas  Int           @map("amount_pesewas")
+  /// Paystack's fee, recorded as an expense when the payment is posted.
   feesPesewas    Int           @default(0) @map("fees_pesewas")
   currency       String        @default("GHS") @db.Char(3)
+  /// Paystack channel, e.g. "card" or "mobile_money".
   channel        String?
   paidAt         DateTime?     @map("paid_at")
   createdAt      DateTime      @default(now()) @map("created_at")
