@@ -33,6 +33,11 @@ export {
   type SidedAmount,
 } from "./balance.js";
 export {
+  createLedgerService,
+  type LedgerService,
+  type PostEntryResult,
+} from "./ledger-service.js";
+export {
   IdempotencyKeyTakenError,
   type LedgerAccount,
   type LedgerRepository,
