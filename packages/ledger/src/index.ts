@@ -47,3 +47,4 @@ export {
   type PostedLine,
 } from "./repository.js";
 export { InMemoryLedgerRepository, type InMemoryAccount } from "./in-memory-repository.js";
+export { PrismaLedgerRepository } from "./prisma-repository.js";
