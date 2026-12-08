@@ -1,5 +1,10 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalPassThroughEnv": [
+    "PRISMA_ENGINES_CHECKSUM_IGNORE_MISSING",
+    "PRISMA_SCHEMA_ENGINE_BINARY",
+    "PRISMA_QUERY_ENGINE_LIBRARY"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
