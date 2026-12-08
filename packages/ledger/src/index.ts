@@ -25,3 +25,10 @@ export {
   type PostEntry,
   type PostEntryInput,
 } from "./schema.js";
+export {
+  assertBalanced,
+  entryTotals,
+  isBalanced,
+  type EntryTotals,
+  type SidedAmount,
+} from "./balance.js";
