@@ -23,6 +23,7 @@ apps/
   api/        Express API (port 4000)
 packages/
   db/         Prisma schema + client
+  ledger/     double-entry ledger service (balanced, idempotent posting)
   mcp/        paystack-mcp server
   tsconfig/   shared TypeScript configs
 ```
@@ -42,6 +43,14 @@ pnpm dev
 - API health check: http://localhost:4000/health (reports `database: "up"` once Postgres is reachable)
 
 Database commands (`db:generate`, `db:migrate`, `db:deploy`, `db:studio`) and the schema conventions are documented in [packages/db](./packages/db/README.md).
+
+## Tests
+
+```bash
+pnpm test                 # unit tests (Vitest) across the workspace
+```
+
+Database integration tests are skipped unless `TEST_DATABASE_URL` points at a throwaway Postgres database, whose schema they wipe and rebuild on every run. See [packages/ledger](./packages/ledger/README.md).
 
 ## Scope
 
