@@ -16,3 +16,12 @@ export {
   type LedgerErrorCode,
   type LedgerIssue,
 } from "./errors.js";
+export {
+  MAX_LINES_PER_ENTRY,
+  journalLineInputSchema,
+  parsePostEntryInput,
+  postEntryInputSchema,
+  type JournalLineInput,
+  type PostEntry,
+  type PostEntryInput,
+} from "./schema.js";
