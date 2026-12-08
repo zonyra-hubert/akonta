@@ -46,3 +46,4 @@ export {
   type PostedEntry,
   type PostedLine,
 } from "./repository.js";
+export { InMemoryLedgerRepository, type InMemoryAccount } from "./in-memory-repository.js";
