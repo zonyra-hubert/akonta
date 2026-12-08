@@ -32,3 +32,12 @@ export {
   type EntryTotals,
   type SidedAmount,
 } from "./balance.js";
+export {
+  IdempotencyKeyTakenError,
+  type LedgerAccount,
+  type LedgerRepository,
+  type NewJournalEntry,
+  type NewJournalLine,
+  type PostedEntry,
+  type PostedLine,
+} from "./repository.js";
