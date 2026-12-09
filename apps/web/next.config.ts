@@ -1,12 +1,13 @@
 import path from "node:path";
-import { loadEnvConfig } from "@next/env";
+import { config } from "dotenv";
 import type { NextConfig } from "next";
 
 // The monorepo keeps a single .env at the repo root (shared with the API and Prisma).
-// Next.js only looks in apps/web by default, so load the root file too. Scripts run
-// with apps/web as the working directory, and variables already set in the
-// environment always win over the file.
-loadEnvConfig(path.resolve(process.cwd(), "../.."));
+// Next.js only reads apps/web/.env*, and has already done so by the time this file
+// runs, so load the root file on top. dotenv never overrides a variable that is
+// already set, so the real environment and apps/web/.env* still win. Scripts run with
+// apps/web as the working directory.
+config({ path: path.resolve(process.cwd(), "../../.env"), quiet: true });
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,

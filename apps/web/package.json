@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@akonta/db": "workspace:*",
-    "@next/env": "15.5.29",
+    "dotenv": "^17.4.2",
     "next": "^15.5.0",
     "next-auth": "5.0.0-beta.32",
     "react": "^19.1.0",

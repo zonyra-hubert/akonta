@@ -34,12 +34,14 @@ Requirements: Node 22+, pnpm and PostgreSQL 16.
 
 ```bash
 pnpm install
-cp .env.example .env      # set DATABASE_URL to your Postgres database
+cp .env.example .env      # set DATABASE_URL, then AUTH_SECRET (see below)
 pnpm db:migrate           # create the tables
 pnpm dev
 ```
 
-- Web: http://localhost:3000
+`AUTH_SECRET` signs session cookies. Generate one with `openssl rand -base64 32` and paste it into `.env`. Every app reads the single `.env` at the repo root.
+
+- Web: http://localhost:3000 (create an account at `/sign-up`, then set up your business)
 - API health check: http://localhost:4000/health (reports `database: "up"` once Postgres is reachable)
 
 Database commands (`db:generate`, `db:migrate`, `db:deploy`, `db:studio`) and the schema conventions are documented in [packages/db](./packages/db/README.md).

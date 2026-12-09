@@ -51,9 +51,9 @@ importers:
       '@akonta/db':
         specifier: workspace:*
         version: link:../../packages/db
-      '@next/env':
-        specifier: 15.5.29
-        version: 15.5.29
+      dotenv:
+        specifier: ^17.4.2
+        version: 17.4.2
       next:
         specifier: ^15.5.0
         version: 15.5.29(@types/node@22.20.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
