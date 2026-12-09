@@ -46,7 +46,28 @@ async function resetDatabase(url: string): Promise<void> {
   }
 }
 
+/**
+ * Integration suites in different packages share TEST_DATABASE_URL and Turbo runs them in
+ * parallel, so each holds this session-level advisory lock from reset to teardown and
+ * they never rebuild the schema under each other. Closing the client releases the lock.
+ */
+const TEST_DATABASE_LOCK = 727_274;
+
+async function claimTestDatabase(url: string): Promise<pg.Client> {
+  const lock = new pg.Client({ connectionString: url });
+  await lock.connect();
+  try {
+    await lock.query("SELECT pg_advisory_lock($1)", [TEST_DATABASE_LOCK]);
+    await resetDatabase(url);
+    return lock;
+  } catch (error) {
+    await lock.end();
+    throw error;
+  }
+}
+
 describe.skipIf(!databaseUrl)("PrismaLedgerRepository (PostgreSQL)", () => {
+  let lock: pg.Client | undefined;
   let db: PrismaClient;
   let repository: PrismaLedgerRepository;
   let ledger: LedgerService;
@@ -67,14 +88,15 @@ describe.skipIf(!databaseUrl)("PrismaLedgerRepository (PostgreSQL)", () => {
   }
 
   beforeAll(async () => {
-    await resetDatabase(databaseUrl!);
+    lock = await claimTestDatabase(databaseUrl!);
     db = createPrismaClient(databaseUrl);
     repository = new PrismaLedgerRepository(db);
     ledger = createLedgerService(repository);
-  });
+  }, 60_000);
 
   afterAll(async () => {
     await db?.$disconnect();
+    await lock?.end();
   });
 
   beforeEach(async () => {
