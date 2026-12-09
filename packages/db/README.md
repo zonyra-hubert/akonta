@@ -7,6 +7,7 @@ Built on Prisma 7 with the Rust-free `prisma-client` generator and the `pg` driv
 ## Data model
 
 ```
+User ── (owns one) Business
 Business ─┬─ Account ────────┐
           ├─ JournalEntry ── JournalLine (debit/credit one Account)
           ├─ Customer ── Invoice
@@ -22,6 +23,7 @@ Business ─┬─ Account ────────┐
 | `Customer` | Someone who pays the business. |
 | `Invoice` | A request for payment: `DRAFT` → `OPEN` → `PAID`, or `VOID`. |
 | `Payment` | A Paystack transaction. A successful one is posted as exactly one journal entry. |
+| `User` | Someone who signs in. Owns at most one business; `businessId` is null until onboarding is done. |
 
 ## Conventions
 
@@ -30,6 +32,7 @@ Business ─┬─ Account ────────┐
 - **Idempotency is enforced by the database.** `JournalEntry` has a unique `(businessId, idempotencyKey)`, and `Payment` has a unique `(businessId, reference)`, so a retried Paystack webhook cannot post twice.
 - **Nothing financial is cascade-deleted.** All foreign keys are `ON DELETE RESTRICT`, except journal lines, which belong to their entry. Archive accounts and void invoices instead of deleting them.
 - **Invariants live in Postgres as well as in code.** `CHECK` constraints require positive line, invoice and payment amounts, fees between zero and the amount, non-blank idempotency keys and three-letter currency codes. Prisma does not model `CHECK` constraints, so they are in a hand-written migration.
+- **Users are not tenant data.** A `User` points at the business it owns rather than belonging to one. Emails are stored lower-cased (a `CHECK` constraint enforces it) and passwords only as scrypt hashes.
 - The balance rule (debits equal credits per entry) spans several rows, so the ledger service enforces it when posting.
 
 ## Usage

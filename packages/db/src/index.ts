@@ -15,6 +15,7 @@ export type {
   JournalEntry,
   JournalLine,
   Payment,
+  User,
 } from "./generated/client.js";
 export {
   DEFAULT_CHART_OF_ACCOUNTS,

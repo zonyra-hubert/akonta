@@ -30,8 +30,29 @@ model Business {
   customers      Customer[]
   invoices       Invoice[]
   payments       Payment[]
+  /// The user who created the business during onboarding.
+  owner          User?
 
   @@map("businesses")
+}
+
+/// Someone who signs in to Akonta. Users sit above the tenant: rather than belonging to a
+/// business, a user points at the one business it owns (one business per account for now).
+model User {
+  id           String   @id @default(cuid())
+  /// Stored lower-cased (enforced by a CHECK constraint) so sign-in ignores case.
+  email        String   @unique
+  name         String
+  /// Self-describing scrypt hash ("scrypt$N$r$p$salt$key"); never the raw password.
+  passwordHash String   @map("password_hash")
+  /// Null until the user finishes onboarding. Unique, so a business has one owner.
+  businessId   String?  @unique @map("business_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  business Business? @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@map("users")
 }
 
 /// The five account classes of double-entry bookkeeping.
