@@ -1,8 +1,7 @@
 import { z } from "zod";
+import { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH } from "./password-rules";
 
-/** Passwords longer than this are rejected before hashing, to bound the work per request. */
-export const PASSWORD_MAX_LENGTH = 128;
-export const PASSWORD_MIN_LENGTH = 8;
+export { PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH };
 
 /** Trimmed and lower-cased, matching how emails are stored (see the users table CHECK). */
 export const emailSchema = z
