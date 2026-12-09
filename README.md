@@ -52,7 +52,7 @@ Database commands (`db:generate`, `db:migrate`, `db:deploy`, `db:studio`) and th
 pnpm test                 # unit tests (Vitest) across the workspace
 ```
 
-Database integration tests are skipped unless `TEST_DATABASE_URL` points at a throwaway Postgres database, whose schema they wipe and rebuild on every run. See [packages/ledger](./packages/ledger/README.md).
+Database integration tests (ledger posting, sign-up and onboarding) are skipped unless `TEST_DATABASE_URL` points at a throwaway Postgres database, whose schema they wipe and rebuild on every run. See [packages/ledger](./packages/ledger/README.md).
 
 ## Scope
 

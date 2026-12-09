@@ -1,7 +1,7 @@
 "use server";
 
 import { AuthError } from "next-auth";
-import { signIn } from "@/auth";
+import { signIn, signOut } from "@/auth";
 import { ROUTES, safeCallbackUrl } from "@/lib/auth/routes";
 import { signInSchema, signUpSchema, type SignInInput, type SignUpInput } from "@/lib/auth/schemas";
 import { getUserStore } from "@/lib/auth/user-store";
@@ -59,4 +59,9 @@ export async function signInAction(_previous: SignInState, formData: FormData): 
     throw error;
   }
   return {};
+}
+
+/** Ends the session and returns to the landing page. */
+export async function signOutAction(): Promise<void> {
+  await signOut({ redirectTo: ROUTES.home });
 }
