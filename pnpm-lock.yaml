@@ -48,6 +48,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@akonta/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@next/env':
         specifier: 15.5.29
         version: 15.5.29
