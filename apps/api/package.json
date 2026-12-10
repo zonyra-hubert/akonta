@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@akonta/db": "workspace:*",
+    "@akonta/paystack": "workspace:*",
     "@akonta/service-auth": "workspace:*",
     "cors": "^2.8.5",
     "express": "^5.1.0",
