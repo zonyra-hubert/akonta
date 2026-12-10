@@ -75,6 +75,9 @@ importers:
       '@akonta/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@akonta/service-auth':
+        specifier: workspace:*
+        version: link:../../packages/service-auth
       dotenv:
         specifier: ^17.4.2
         version: 17.4.2

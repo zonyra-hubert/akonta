@@ -1,0 +1,114 @@
+import { deriveServiceTokenKey, verifyServiceToken } from "@akonta/service-auth";
+import { describe, expect, it, vi } from "vitest";
+import { ApiError, createApiClient } from "./client";
+
+const tokenKey = deriveServiceTokenKey("web-tests-auth-secret-value");
+
+function jsonResponse(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+function clientAnswering(respond: () => Response) {
+  const fetchImpl = vi.fn<typeof fetch>(async () => respond());
+  const api = createApiClient({ baseUrl: "http://api.test/", tokenKey, fetch: fetchImpl }).forUser("user_1");
+  return { api, fetchImpl };
+}
+
+async function apiErrorFrom(promise: Promise<unknown>): Promise<ApiError> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof ApiError) return error;
+    throw error;
+  }
+  throw new Error("expected an ApiError");
+}
+
+const connection = {
+  mode: "test",
+  secretKeyLast4: "4567",
+  publicKey: null,
+  connectedAt: "2026-12-10T10:00:00.000Z",
+};
+
+describe("createApiClient", () => {
+  it("sends a fresh service token for the user", async () => {
+    const { api, fetchImpl } = clientAnswering(() => jsonResponse(200, { connection: null }));
+    await api.getPaystackConnection();
+
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe("http://api.test/v1/paystack/connection");
+    const header = (init?.headers as Record<string, string>).Authorization!;
+    expect(header).toMatch(/^Bearer /);
+    await expect(verifyServiceToken(header.slice(7), tokenKey)).resolves.toEqual({ userId: "user_1" });
+  });
+
+  it("parses the connection, turning connectedAt into a Date", async () => {
+    const { api } = clientAnswering(() => jsonResponse(200, { connection }));
+    await expect(api.getPaystackConnection()).resolves.toEqual({
+      ...connection,
+      connectedAt: new Date(connection.connectedAt),
+    });
+  });
+
+  it("PUTs keys as JSON to connect", async () => {
+    const { api, fetchImpl } = clientAnswering(() => jsonResponse(200, { connection }));
+    await api.connectPaystack({ secretKey: "sk_test_x" });
+    const init = fetchImpl.mock.calls[0]![1]!;
+    expect(init.method).toBe("PUT");
+    expect(JSON.parse(init.body as string)).toEqual({ secretKey: "sk_test_x" });
+  });
+
+  it("accepts an empty 204 when disconnecting", async () => {
+    const { api, fetchImpl } = clientAnswering(() => new Response(null, { status: 204 }));
+    await expect(api.disconnectPaystack()).resolves.toBeUndefined();
+    expect(fetchImpl.mock.calls[0]![1]?.method).toBe("DELETE");
+  });
+
+  it("returns the initialised payment", async () => {
+    const payment = {
+      paymentId: "pay_1",
+      reference: "akt-1",
+      status: "pending",
+      amountPesewas: 500,
+      currency: "GHS",
+      checkoutUrl: "https://checkout.paystack.com/abc",
+      accessCode: "abc",
+    };
+    const { api } = clientAnswering(() => jsonResponse(201, { payment }));
+    await expect(api.initializePayment({ amountPesewas: 500, email: "a@b.co" })).resolves.toEqual(payment);
+  });
+
+  it("surfaces the API's error code, message and field errors", async () => {
+    const { api } = clientAnswering(() =>
+      jsonResponse(400, {
+        error: {
+          code: "VALIDATION_FAILED",
+          message: "The request is invalid.",
+          details: { formErrors: [], fieldErrors: { amountPesewas: ["Amount must be a whole number of pesewas."] } },
+        },
+      }),
+    );
+    const error = await apiErrorFrom(api.initializePayment({ amountPesewas: 1.5, email: "a@b.co" }));
+    expect(error).toMatchObject({ status: 400, code: "VALIDATION_FAILED" });
+    expect(error.fieldErrors).toEqual({ amountPesewas: ["Amount must be a whole number of pesewas."] });
+  });
+
+  it("reports a non-JSON error page as UNEXPECTED_RESPONSE", async () => {
+    const { api } = clientAnswering(() => new Response("<html>502</html>", { status: 502 }));
+    expect(await apiErrorFrom(api.getPaystackConnection())).toMatchObject({ status: 502, code: "UNEXPECTED_RESPONSE" });
+  });
+
+  it("reports a 200 with the wrong shape as UNEXPECTED_RESPONSE", async () => {
+    const { api } = clientAnswering(() => jsonResponse(200, { connection: { mode: "sandbox" } }));
+    expect((await apiErrorFrom(api.getPaystackConnection())).code).toBe("UNEXPECTED_RESPONSE");
+  });
+
+  it("reports an unreachable API as NETWORK_ERROR", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const api = createApiClient({ baseUrl: "http://api.test", tokenKey, fetch: fetchImpl }).forUser("user_1");
+    expect(await apiErrorFrom(api.getPaystackConnection())).toMatchObject({ status: 0, code: "NETWORK_ERROR" });
+  });
+});
