@@ -6,6 +6,7 @@ export {
   InvoiceStatus,
   JournalSource,
   PaymentStatus,
+  PaystackMode,
 } from "./generated/client.js";
 export type {
   Account,
@@ -15,6 +16,7 @@ export type {
   JournalEntry,
   JournalLine,
   Payment,
+  PaystackConnection,
   User,
 } from "./generated/client.js";
 export {

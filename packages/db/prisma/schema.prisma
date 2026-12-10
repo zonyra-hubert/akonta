@@ -32,6 +32,8 @@ model Business {
   payments       Payment[]
   /// The user who created the business during onboarding.
   owner          User?
+  /// Set once the owner connects a Paystack account.
+  paystack       PaystackConnection?
 
   @@map("businesses")
 }
@@ -53,6 +55,31 @@ model User {
   business Business? @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
   @@map("users")
+}
+
+/// Which Paystack environment a key belongs to. Only TEST can be connected for now.
+enum PaystackMode {
+  TEST
+  LIVE
+}
+
+/// A business's Paystack credentials. The secret key is stored encrypted, never in plain text.
+model PaystackConnection {
+  id                  String       @id @default(cuid())
+  businessId          String       @unique @map("business_id")
+  mode                PaystackMode
+  /// AES-256-GCM envelope of the secret key, sealed with PAYSTACK_KEY_ENCRYPTION_KEY.
+  secretKeyCiphertext String       @map("secret_key_ciphertext")
+  /// Shown in the UI so owners can tell which key is connected without revealing it.
+  secretKeyLast4      String       @map("secret_key_last4") @db.Char(4)
+  /// Public keys are safe to expose; kept for Paystack's inline checkout.
+  publicKey           String?      @map("public_key")
+  connectedAt         DateTime     @default(now()) @map("connected_at")
+  updatedAt           DateTime     @updatedAt @map("updated_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@map("paystack_connections")
 }
 
 /// The five account classes of double-entry bookkeeping.
@@ -228,6 +255,10 @@ model Payment {
   currency       String        @default("GHS") @db.Char(3)
   /// Paystack channel, e.g. "card" or "mobile_money".
   channel        String?
+  /// Who Paystack collects from (it requires an email), stored lower-cased.
+  payerEmail     String?       @map("payer_email")
+  /// Paystack's hosted checkout page, kept so the same link can be shared again.
+  checkoutUrl    String?       @map("checkout_url")
   paidAt         DateTime?     @map("paid_at")
   createdAt      DateTime      @default(now()) @map("created_at")
   updatedAt      DateTime      @updatedAt @map("updated_at")
