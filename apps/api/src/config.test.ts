@@ -1,9 +1,11 @@
+import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { loadConfig } from "./config.js";
 
 const base = {
   AUTH_SECRET: "a-long-enough-auth-secret-value",
   DATABASE_URL: "postgresql://localhost/akonta",
+  PAYSTACK_KEY_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
 };
 
 describe("loadConfig", () => {
@@ -12,6 +14,7 @@ describe("loadConfig", () => {
     expect(config.port).toBe(4000);
     expect(config.webOrigin).toBe("http://localhost:3000");
     expect(config.serviceTokenKey).toHaveLength(32);
+    expect(config.paystackKeyEncryptionKey).toHaveLength(32);
   });
 
   it("reads overrides and trims a trailing slash from the web origin", () => {
@@ -20,7 +23,13 @@ describe("loadConfig", () => {
   });
 
   it("lists every missing variable at once", () => {
-    expect(() => loadConfig({})).toThrow(/AUTH_SECRET[\s\S]*DATABASE_URL/);
+    expect(() => loadConfig({})).toThrow(/AUTH_SECRET[\s\S]*DATABASE_URL[\s\S]*PAYSTACK_KEY_ENCRYPTION_KEY/);
+  });
+
+  it("rejects an encryption key of the wrong size", () => {
+    expect(() =>
+      loadConfig({ ...base, PAYSTACK_KEY_ENCRYPTION_KEY: randomBytes(16).toString("base64") }),
+    ).toThrow(/32 bytes[\s\S]*PAYSTACK_KEY_ENCRYPTION_KEY/);
   });
 
   it("rejects a port that is not a port", () => {

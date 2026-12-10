@@ -2,15 +2,22 @@ import { disconnectPrisma, getPrisma } from "@akonta/db";
 import { createApp } from "./app.js";
 import { PrismaUserLookup } from "./auth/prisma-user-lookup.js";
 import { loadConfig } from "./config.js";
+import { createPaystackConnections } from "./paystack/connection-service.js";
+import { PrismaConnectionStore } from "./paystack/connection-store.js";
 
 const config = loadConfig();
 const db = getPrisma();
+const paystack = createPaystackConnections({
+  store: new PrismaConnectionStore(db),
+  encryptionKey: config.paystackKeyEncryptionKey,
+});
 
 const app = createApp({
   webOrigin: config.webOrigin,
   v1: {
     serviceTokenKey: config.serviceTokenKey,
     users: new PrismaUserLookup(db),
+    paystack,
   },
 });
 

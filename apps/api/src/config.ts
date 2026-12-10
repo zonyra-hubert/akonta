@@ -1,5 +1,6 @@
 import { deriveServiceTokenKey } from "@akonta/service-auth";
 import { z } from "zod";
+import { parseEncryptionKey } from "./crypto/secret-box.js";
 
 /**
  * Environment variables the API needs, validated once at startup so a missing secret fails
@@ -11,6 +12,17 @@ const envSchema = z.object({
   AUTH_SECRET: z.string().min(16, "AUTH_SECRET must be set (openssl rand -base64 32)"),
   // Read by @akonta/db's getPrisma(); checked here so a missing URL fails the boot.
   DATABASE_URL: z.string().min(1, "DATABASE_URL must point at PostgreSQL"),
+  PAYSTACK_KEY_ENCRYPTION_KEY: z
+    .string()
+    .min(1, "PAYSTACK_KEY_ENCRYPTION_KEY must be set (openssl rand -base64 32)")
+    .transform((value, ctx) => {
+      try {
+        return parseEncryptionKey(value);
+      } catch (error) {
+        ctx.addIssue({ code: "custom", message: (error as Error).message });
+        return z.NEVER;
+      }
+    }),
 });
 
 export interface ApiConfig {
@@ -19,6 +31,8 @@ export interface ApiConfig {
   readonly webOrigin: string;
   /** HMAC key for verifying service tokens from the web app. */
   readonly serviceTokenKey: Uint8Array;
+  /** Seals each business's Paystack secret key at rest. */
+  readonly paystackKeyEncryptionKey: Buffer;
 }
 
 /** @throws Error listing every invalid variable. */
@@ -27,10 +41,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   if (!parsed.success) {
     throw new Error(`Invalid API environment:\n${z.prettifyError(parsed.error)}`);
   }
-  const { PORT, WEB_ORIGIN, AUTH_SECRET } = parsed.data;
+  const { PORT, WEB_ORIGIN, AUTH_SECRET, PAYSTACK_KEY_ENCRYPTION_KEY } = parsed.data;
   return {
     port: PORT,
     webOrigin: WEB_ORIGIN.replace(/\/+$/, ""),
     serviceTokenKey: deriveServiceTokenKey(AUTH_SECRET),
+    paystackKeyEncryptionKey: PAYSTACK_KEY_ENCRYPTION_KEY,
   };
 }

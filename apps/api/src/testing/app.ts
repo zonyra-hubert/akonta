@@ -1,0 +1,33 @@
+import { randomBytes } from "node:crypto";
+import type { Express } from "express";
+import { createApp } from "../app.js";
+import { createPaystackConnections } from "../paystack/connection-service.js";
+import { InMemoryConnectionStore } from "../paystack/connection-store.js";
+import { TEST_TOKEN_KEY, fakeUsers } from "./auth.js";
+import { FakePaystack, TEST_SECRET_KEY } from "./paystack.js";
+
+/**
+ * The full API wired to in-memory fakes. Users: "owner" owns biz_1, "rival" owns biz_2,
+ * "newcomer" has no business yet.
+ */
+export function createTestApi() {
+  const connectionStore = new InMemoryConnectionStore();
+  const paystack = new FakePaystack();
+  paystack.validKeys.add(TEST_SECRET_KEY);
+  const connections = createPaystackConnections({
+    store: connectionStore,
+    encryptionKey: randomBytes(32),
+    createClient: paystack.createClient,
+  });
+
+  const app: Express = createApp({
+    databaseCheck: async () => {},
+    v1: {
+      serviceTokenKey: TEST_TOKEN_KEY,
+      users: fakeUsers({ owner: "biz_1", rival: "biz_2", newcomer: null }),
+      paystack: connections,
+    },
+  });
+
+  return { app, connectionStore, connections, paystack };
+}
