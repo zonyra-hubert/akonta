@@ -23,6 +23,8 @@ const envSchema = z.object({
         return z.NEVER;
       }
     }),
+  /** Where Paystack returns the payer after checkout. Defaults to the web dashboard. */
+  PAYSTACK_CALLBACK_URL: z.url({ protocol: /^https?$/ }).optional(),
 });
 
 export interface ApiConfig {
@@ -33,6 +35,8 @@ export interface ApiConfig {
   readonly serviceTokenKey: Uint8Array;
   /** Seals each business's Paystack secret key at rest. */
   readonly paystackKeyEncryptionKey: Buffer;
+  /** Paystack sends payers here after checkout, adding `?reference=…`. */
+  readonly paystackCallbackUrl: string;
 }
 
 /** @throws Error listing every invalid variable. */
@@ -41,11 +45,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   if (!parsed.success) {
     throw new Error(`Invalid API environment:\n${z.prettifyError(parsed.error)}`);
   }
-  const { PORT, WEB_ORIGIN, AUTH_SECRET, PAYSTACK_KEY_ENCRYPTION_KEY } = parsed.data;
+  const { PORT, WEB_ORIGIN, AUTH_SECRET, PAYSTACK_KEY_ENCRYPTION_KEY, PAYSTACK_CALLBACK_URL } =
+    parsed.data;
+  const webOrigin = WEB_ORIGIN.replace(/\/+$/, "");
   return {
     port: PORT,
-    webOrigin: WEB_ORIGIN.replace(/\/+$/, ""),
+    webOrigin,
     serviceTokenKey: deriveServiceTokenKey(AUTH_SECRET),
     paystackKeyEncryptionKey: PAYSTACK_KEY_ENCRYPTION_KEY,
+    paystackCallbackUrl: PAYSTACK_CALLBACK_URL ?? `${webOrigin}/dashboard`,
   };
 }

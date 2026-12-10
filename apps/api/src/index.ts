@@ -2,6 +2,8 @@ import { disconnectPrisma, getPrisma } from "@akonta/db";
 import { createApp } from "./app.js";
 import { PrismaUserLookup } from "./auth/prisma-user-lookup.js";
 import { loadConfig } from "./config.js";
+import { createInitializePayment } from "./payments/initialize-payment.js";
+import { PrismaPaymentStore } from "./payments/payment-store.js";
 import { createPaystackConnections } from "./paystack/connection-service.js";
 import { PrismaConnectionStore } from "./paystack/connection-store.js";
 
@@ -18,6 +20,11 @@ const app = createApp({
     serviceTokenKey: config.serviceTokenKey,
     users: new PrismaUserLookup(db),
     paystack,
+    initializePayment: createInitializePayment({
+      connections: paystack,
+      payments: new PrismaPaymentStore(db),
+      callbackUrl: config.paystackCallbackUrl,
+    }),
   },
 });
 

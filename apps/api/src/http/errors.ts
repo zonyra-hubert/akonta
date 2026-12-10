@@ -57,7 +57,9 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, nex
   }
 
   const httpError = toHttpError(error);
-  if (httpError.status >= 500) console.error(error);
+  // Deliberate HttpErrors (e.g. an upstream outage mapped to 503) were handled already;
+  // only surprises deserve a stack trace in the logs.
+  if (!(error instanceof HttpError) && httpError.status >= 500) console.error(error);
 
   const body: ErrorBody = {
     error: {

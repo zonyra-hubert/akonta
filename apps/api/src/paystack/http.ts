@@ -24,6 +24,7 @@ function toHttpError(error: unknown): unknown {
   }
   if (error instanceof PaystackError) {
     if (error.code === "UNAVAILABLE") {
+      console.warn(`Paystack unavailable: ${error.message}`);
       return new HttpError(503, "PAYSTACK_UNAVAILABLE", "Paystack is not responding. Try again in a minute.");
     }
     // Log the upstream detail for us; the client gets a stable, generic message.

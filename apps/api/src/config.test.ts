@@ -15,11 +15,24 @@ describe("loadConfig", () => {
     expect(config.webOrigin).toBe("http://localhost:3000");
     expect(config.serviceTokenKey).toHaveLength(32);
     expect(config.paystackKeyEncryptionKey).toHaveLength(32);
+    expect(config.paystackCallbackUrl).toBe("http://localhost:3000/dashboard");
   });
 
   it("reads overrides and trims a trailing slash from the web origin", () => {
     const config = loadConfig({ ...base, PORT: "8080", WEB_ORIGIN: "https://app.akonta.dev/" });
-    expect(config).toMatchObject({ port: 8080, webOrigin: "https://app.akonta.dev" });
+    expect(config).toMatchObject({
+      port: 8080,
+      webOrigin: "https://app.akonta.dev",
+      paystackCallbackUrl: "https://app.akonta.dev/dashboard",
+    });
+  });
+
+  it("lets PAYSTACK_CALLBACK_URL override the default, but only with http(s)", () => {
+    const callback = "https://app.akonta.dev/payments/done";
+    expect(loadConfig({ ...base, PAYSTACK_CALLBACK_URL: callback }).paystackCallbackUrl).toBe(callback);
+    expect(() => loadConfig({ ...base, PAYSTACK_CALLBACK_URL: "javascript:alert(1)" })).toThrow(
+      /PAYSTACK_CALLBACK_URL/,
+    );
   });
 
   it("lists every missing variable at once", () => {

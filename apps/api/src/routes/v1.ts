@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { requireBusiness, requireUser, type UserLookup } from "../auth/authenticate.js";
+import type { InitializePayment } from "../payments/initialize-payment.js";
 import type { PaystackConnections } from "../paystack/connection-service.js";
+import { createPaymentsRouter } from "./payments.js";
 import { createPaystackConnectionRouter } from "./paystack-connection.js";
 
 /** Everything the authenticated /v1 API needs. Injected so tests can use fakes. */
@@ -9,6 +11,7 @@ export interface V1Dependencies {
   readonly serviceTokenKey: Uint8Array;
   readonly users: UserLookup;
   readonly paystack: PaystackConnections;
+  readonly initializePayment: InitializePayment;
 }
 
 /** The versioned API. Every route requires a service token from the web app. */
@@ -22,6 +25,7 @@ export function createV1Router(deps: V1Dependencies): Router {
   });
 
   router.use("/paystack/connection", requireBusiness, createPaystackConnectionRouter(deps.paystack));
+  router.use("/payments", requireBusiness, createPaymentsRouter(deps.initializePayment));
 
   return router;
 }

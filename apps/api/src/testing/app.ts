@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import type { Express } from "express";
 import { createApp } from "../app.js";
+import { createInitializePayment } from "../payments/initialize-payment.js";
+import { InMemoryPaymentStore } from "../payments/payment-store.js";
 import { createPaystackConnections } from "../paystack/connection-service.js";
 import { InMemoryConnectionStore } from "../paystack/connection-store.js";
 import { TEST_TOKEN_KEY, fakeUsers } from "./auth.js";
@@ -20,14 +22,22 @@ export function createTestApi() {
     createClient: paystack.createClient,
   });
 
+  const payments = new InMemoryPaymentStore();
+  const initializePayment = createInitializePayment({
+    connections,
+    payments,
+    callbackUrl: "http://localhost:3000/dashboard",
+  });
+
   const app: Express = createApp({
     databaseCheck: async () => {},
     v1: {
       serviceTokenKey: TEST_TOKEN_KEY,
       users: fakeUsers({ owner: "biz_1", rival: "biz_2", newcomer: null }),
       paystack: connections,
+      initializePayment,
     },
   });
 
-  return { app, connectionStore, connections, paystack };
+  return { app, connectionStore, connections, paystack, payments };
 }
