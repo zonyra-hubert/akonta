@@ -1,10 +1,21 @@
-import { disconnectPrisma } from "@akonta/db";
+import { disconnectPrisma, getPrisma } from "@akonta/db";
 import { createApp } from "./app.js";
+import { PrismaUserLookup } from "./auth/prisma-user-lookup.js";
+import { loadConfig } from "./config.js";
 
-const port = Number(process.env.PORT ?? 4000);
+const config = loadConfig();
+const db = getPrisma();
 
-const server = createApp().listen(port, () => {
-  console.log(`akonta-api listening on http://localhost:${port}`);
+const app = createApp({
+  webOrigin: config.webOrigin,
+  v1: {
+    serviceTokenKey: config.serviceTokenKey,
+    users: new PrismaUserLookup(db),
+  },
+});
+
+const server = app.listen(config.port, () => {
+  console.log(`akonta-api listening on http://localhost:${config.port}`);
 });
 
 function shutdown(signal: NodeJS.Signals): void {

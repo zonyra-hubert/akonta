@@ -41,3 +41,11 @@ describe("GET /health", () => {
     expect(response.body).toMatchObject({ status: "degraded", database: "down" });
   });
 });
+
+describe("the /v1 API", () => {
+  it("is not mounted without its dependencies", async () => {
+    const app = createApp({ databaseCheck: async () => {} });
+    const response = await request(app).get("/v1/me");
+    expect(response.status).toBe(404);
+  });
+});
