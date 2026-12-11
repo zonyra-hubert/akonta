@@ -1,0 +1,80 @@
+import { PAYSTACK_SIGNATURE_HEADER } from "@akonta/paystack";
+import express, { Router, type ErrorRequestHandler } from "express";
+import { z } from "zod";
+import { HttpError } from "../http/errors.js";
+import { PaystackConnectionError } from "../paystack/connection-service.js";
+import {
+  WebhookRejectedError,
+  type ReceivePaystackWebhook,
+  type WebhookRejectionCode,
+} from "../webhooks/receive-paystack-webhook.js";
+
+/** Paystack events are a few kilobytes; anything near this is not from Paystack. */
+export const WEBHOOK_BODY_LIMIT = "256kb";
+
+/** Business ids are cuids; tests use short ids like "biz_1". */
+const businessIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+
+export interface WebhookDependencies {
+  readonly receivePaystackWebhook: ReceivePaystackWebhook;
+}
+
+/**
+ * `/webhooks`: unauthenticated endpoints that third parties call. Each proves itself with a
+ * signature instead of a service token.
+ *
+ * - `POST /paystack/:businessId` takes a Paystack event for that business. 200 means "stored,
+ *   do not send again", including for a retry we already have. Anything else makes Paystack
+ *   retry, which is what we want for our own failures (a 500 while the database is down) and
+ *   harmless for deliveries we refuse (bad signature, malformed body).
+ *
+ * Mount it before `express.json()`: the signature covers the exact bytes Paystack sent, so the
+ * body must reach the handler unparsed.
+ */
+export function createWebhooksRouter({ receivePaystackWebhook }: WebhookDependencies): Router {
+  const router = Router();
+
+  router.post(
+    "/paystack/:businessId",
+    // Whatever the Content-Type, keep the bytes: a missing header must not skip verification.
+    express.raw({ type: () => true, limit: WEBHOOK_BODY_LIMIT }),
+    async (req, res) => {
+      const businessId = businessIdSchema.safeParse(req.params.businessId);
+      if (!businessId.success) throw new HttpError(404, "NOT_FOUND", "Unknown webhook.");
+
+      const received = await receivePaystackWebhook({
+        businessId: businessId.data,
+        rawBody: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0),
+        signature: req.get(PAYSTACK_SIGNATURE_HEADER),
+      });
+      res.status(200).json({ received: true, duplicate: received.duplicate });
+    },
+  );
+
+  router.use(webhookErrorMapper);
+  return router;
+}
+
+const rejectionStatus: Record<WebhookRejectionCode, number> = {
+  SIGNATURE_INVALID: 401,
+  MALFORMED_EVENT: 400,
+  BUSINESS_MISMATCH: 422,
+};
+
+/**
+ * Turns refused deliveries into terse HTTP errors. Callers learn which rule failed but never
+ * why in detail; the specifics go to our logs, where an operator can act on them.
+ */
+const webhookErrorMapper: ErrorRequestHandler = (error, req, _res, next) => {
+  if (error instanceof WebhookRejectedError) {
+    console.warn(`Rejected Paystack webhook at ${req.originalUrl}: ${error.code} ${error.message}`);
+    next(new HttpError(rejectionStatus[error.code], error.code, "Webhook rejected."));
+    return;
+  }
+  if (error instanceof PaystackConnectionError && error.code === "NOT_CONNECTED") {
+    console.warn(`Paystack webhook for a business without keys: ${req.originalUrl}`);
+    next(new HttpError(404, "PAYSTACK_NOT_CONNECTED", "Unknown webhook."));
+    return;
+  }
+  next(error);
+};
