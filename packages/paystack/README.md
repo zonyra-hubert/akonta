@@ -1,6 +1,6 @@
 # @akonta/paystack
 
-A small, typed client for the parts of the [Paystack API](https://paystack.com/docs/api/) Akonta uses. No SDK dependency: `fetch` plus Zod.
+A small, typed client (and webhook helpers) for the parts of the [Paystack API](https://paystack.com/docs/api/) Akonta uses. No SDK dependency: `fetch` plus Zod.
 
 ```ts
 import { createPaystackClient, isPaystackError } from "@akonta/paystack";
@@ -21,3 +21,27 @@ const checkout = await paystack.initializeTransaction({
 - **Errors have stable codes** (`PaystackError.code`): `AUTHENTICATION_FAILED` (401), `REQUEST_REJECTED` (other 4xx), `UNAVAILABLE` (5xx, 429, network, timeout; `retryable` is true), `INVALID_RESPONSE`, `INVALID_REQUEST`.
 - `parsePaystackKey` tells secret from public and test from live by prefix, so live keys can be refused without a network call.
 - Pass `fetch` and `baseUrl` to test without touching Paystack.
+
+## Webhooks
+
+```ts
+import {
+  PAYSTACK_SIGNATURE_HEADER,
+  parseWebhookEvent,
+  verifyWebhookSignature,
+  webhookIdempotencyKey,
+} from "@akonta/paystack";
+
+// rawBody: the request bytes exactly as received (express.raw(), not express.json()).
+if (!verifyWebhookSignature(rawBody, req.get(PAYSTACK_SIGNATURE_HEADER), secretKey)) {
+  return res.status(401).end();
+}
+const parsed = parseWebhookEvent(rawBody);
+if (!parsed.ok) return res.status(400).end();
+const key = webhookIdempotencyKey(parsed.event, rawBody); // e.g. "charge.success:id:4099260516"
+```
+
+- `verifyWebhookSignature` checks the hex HMAC-SHA512 of the raw body in constant time, and rejects missing or malformed headers outright. Verify the bytes, never a re-serialised object: `JSON.stringify` will not reproduce Paystack's formatting.
+- `parseWebhookEvent` validates only the shared `{ event, data }` envelope (event name, `data.id`, `data.reference`, `data.domain`); every other field passes through.
+- `webhookIdempotencyKey` is identical for every retry of an event: event type plus Paystack's object id, else the reference, else a SHA-256 of the body.
+- `metadataBusinessId` reads the `akonta_business_id` we attach at initialise time, for cross-checking the tenant.
