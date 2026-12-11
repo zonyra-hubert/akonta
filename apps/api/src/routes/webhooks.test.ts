@@ -1,6 +1,7 @@
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestApi } from "../testing/app.js";
+import { paystackWebhookUrl } from "./webhooks.js";
 import { bearerFor } from "../testing/auth.js";
 import { TEST_SECRET_KEY } from "../testing/paystack.js";
 import { chargeSuccessEvent, signedDelivery } from "../testing/webhooks.js";
@@ -29,6 +30,20 @@ function deliver(app: Parameters<typeof request>[0], path: string, rawBody: Buff
   if (signature !== undefined) req.set("x-paystack-signature", signature);
   return req.send(rawBody.toString("utf8"));
 }
+
+describe("paystackWebhookUrl", () => {
+  it("is the business's endpoint under the public URL", () => {
+    expect(paystackWebhookUrl("https://api.akonta.dev", "cmabc123")).toBe(
+      "https://api.akonta.dev/webhooks/paystack/cmabc123",
+    );
+  });
+
+  it("encodes anything that is not URL-safe", () => {
+    expect(paystackWebhookUrl("https://api.akonta.dev", "a/b c")).toBe(
+      "https://api.akonta.dev/webhooks/paystack/a%2Fb%20c",
+    );
+  });
+});
 
 describe("POST /webhooks/paystack/:businessId", () => {
   it("returns 200 and stores a signed event", async () => {

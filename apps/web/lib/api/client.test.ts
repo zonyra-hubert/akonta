@@ -29,6 +29,7 @@ const connection = {
   secretKeyLast4: "4567",
   publicKey: null,
   connectedAt: "2026-12-10T10:00:00.000Z",
+  webhookUrl: "http://api.test/webhooks/paystack/biz_1",
 };
 
 describe("createApiClient", () => {

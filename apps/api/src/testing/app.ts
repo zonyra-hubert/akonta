@@ -40,6 +40,7 @@ export function createTestApi() {
       users: fakeUsers({ owner: "biz_1", rival: "biz_2", newcomer: null }),
       paystack: connections,
       initializePayment,
+      publicUrl: "https://api.akonta.test",
     },
     webhooks: { receivePaystackWebhook: createReceivePaystackWebhook({ connections, events }) },
   });

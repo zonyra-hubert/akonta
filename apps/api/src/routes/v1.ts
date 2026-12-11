@@ -12,6 +12,8 @@ export interface V1Dependencies {
   readonly users: UserLookup;
   readonly paystack: PaystackConnections;
   readonly initializePayment: InitializePayment;
+  /** The API's public origin, for the webhook URL shown with a connection. */
+  readonly publicUrl: string;
 }
 
 /** The versioned API. Every route requires a service token from the web app. */
@@ -24,7 +26,7 @@ export function createV1Router(deps: V1Dependencies): Router {
     res.json({ user: res.locals.auth });
   });
 
-  router.use("/paystack/connection", requireBusiness, createPaystackConnectionRouter(deps.paystack));
+  router.use("/paystack/connection", requireBusiness, createPaystackConnectionRouter(deps.paystack, deps.publicUrl));
   router.use("/payments", requireBusiness, createPaymentsRouter(deps.initializePayment));
 
   return router;

@@ -21,6 +21,7 @@ const app = createApp({
   v1: {
     serviceTokenKey: config.serviceTokenKey,
     users: new PrismaUserLookup(db),
+    publicUrl: config.publicUrl,
     paystack,
     initializePayment: createInitializePayment({
       connections: paystack,

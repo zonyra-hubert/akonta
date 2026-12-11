@@ -36,6 +36,8 @@ export const paystackConnectionSchema = z.object({
   secretKeyLast4: z.string(),
   publicKey: z.string().nullable(),
   connectedAt: z.coerce.date(),
+  /** Paste into Paystack so it can confirm payments to Akonta. */
+  webhookUrl: z.url(),
 });
 
 export type PaystackConnection = z.infer<typeof paystackConnectionSchema>;

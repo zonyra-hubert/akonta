@@ -2,7 +2,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api/client";
 import { loadPaystackCardState } from "./connection-state";
 
-const connection = { mode: "test" as const, secretKeyLast4: "4567", publicKey: null, connectedAt: new Date() };
+const connection = {
+  mode: "test" as const,
+  secretKeyLast4: "4567",
+  publicKey: null,
+  connectedAt: new Date(),
+  webhookUrl: "http://localhost:4000/webhooks/paystack/biz_1",
+};
 
 afterEach(() => {
   vi.restoreAllMocks();

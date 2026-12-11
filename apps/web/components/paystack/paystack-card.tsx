@@ -49,6 +49,24 @@ export function PaystackCard({ state, ownerEmail }: { state: PaystackCardState; 
             </dl>
 
             <div className="border-t border-stone-100 pt-5">
+              <h3 className="font-medium">Confirm payments with webhooks</h3>
+              <p className="mb-3 mt-1 text-sm text-stone-600">
+                In Paystack, open Settings → API Keys &amp; Webhooks and paste this as your{" "}
+                <strong className="font-medium text-stone-800">Test Webhook URL</strong>. Paystack then tells Akonta
+                the moment a payment succeeds, and only events signed with your key are accepted.
+              </p>
+              <label htmlFor="paystack-webhook-url" className="sr-only">
+                Webhook URL
+              </label>
+              <input
+                id="paystack-webhook-url"
+                readOnly
+                value={state.connection.webhookUrl}
+                className="w-full rounded-lg border border-stone-300 bg-stone-50 px-3 py-2 font-mono text-sm text-stone-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+            </div>
+
+            <div className="border-t border-stone-100 pt-5">
               <h3 className="font-medium">Try a test payment</h3>
               <p className="mb-4 mt-1 text-sm text-stone-600">
                 Opens Paystack checkout. Nothing is charged in test mode.

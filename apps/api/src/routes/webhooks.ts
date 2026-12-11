@@ -15,6 +15,15 @@ export const WEBHOOK_BODY_LIMIT = "256kb";
 /** Business ids are cuids; tests use short ids like "biz_1". */
 const businessIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 
+/**
+ * The URL a business pastes into Paystack (Settings → API Keys & Webhooks) so its events
+ * reach {@link createWebhooksRouter}. One URL per business, because each business signs with
+ * its own secret key and the URL is how we know which key to check.
+ */
+export function paystackWebhookUrl(publicUrl: string, businessId: string): string {
+  return `${publicUrl}/webhooks/paystack/${encodeURIComponent(businessId)}`;
+}
+
 export interface WebhookDependencies {
   readonly receivePaystackWebhook: ReceivePaystackWebhook;
 }

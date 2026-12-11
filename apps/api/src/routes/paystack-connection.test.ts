@@ -25,6 +25,7 @@ describe("PUT /v1/paystack/connection", () => {
       secretKeyLast4: "4567",
       publicKey: TEST_PUBLIC_KEY,
       connectedAt: expect.any(String),
+      webhookUrl: "https://api.akonta.test/webhooks/paystack/biz_1",
     });
     expect(response.text).not.toContain(TEST_SECRET_KEY);
     expect(connectionStore.rows.has("biz_1")).toBe(true);
@@ -111,7 +112,10 @@ describe("GET /v1/paystack/connection", () => {
 
     const own = await request(app).get(PATH).set("Authorization", await bearerFor("owner"));
     const rival = await request(app).get(PATH).set("Authorization", await bearerFor("rival"));
-    expect(own.body.connection).toMatchObject({ secretKeyLast4: "4567" });
+    expect(own.body.connection).toMatchObject({
+      secretKeyLast4: "4567",
+      webhookUrl: "https://api.akonta.test/webhooks/paystack/biz_1",
+    });
     expect(rival.body.connection).toBeNull();
   });
 });
