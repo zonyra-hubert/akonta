@@ -16,6 +16,15 @@ describe("loadConfig", () => {
     expect(config.serviceTokenKey).toHaveLength(32);
     expect(config.paystackKeyEncryptionKey).toHaveLength(32);
     expect(config.paystackCallbackUrl).toBe("http://localhost:3000/dashboard");
+    expect(config.publicUrl).toBe("http://localhost:4000");
+  });
+
+  it("builds the default public URL from PORT, and lets API_PUBLIC_URL override it", () => {
+    expect(loadConfig({ ...base, PORT: "8080" }).publicUrl).toBe("http://localhost:8080");
+    expect(loadConfig({ ...base, API_PUBLIC_URL: "https://akonta.trycloudflare.com/" }).publicUrl).toBe(
+      "https://akonta.trycloudflare.com",
+    );
+    expect(() => loadConfig({ ...base, API_PUBLIC_URL: "ftp://example.com" })).toThrow(/API_PUBLIC_URL/);
   });
 
   it("reads overrides and trims a trailing slash from the web origin", () => {

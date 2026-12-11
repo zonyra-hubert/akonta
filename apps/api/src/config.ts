@@ -25,6 +25,8 @@ const envSchema = z.object({
     }),
   /** Where Paystack returns the payer after checkout. Defaults to the web dashboard. */
   PAYSTACK_CALLBACK_URL: z.url({ protocol: /^https?$/ }).optional(),
+  /** The API's public origin, used to build the webhook URL merchants give Paystack. */
+  API_PUBLIC_URL: z.url({ protocol: /^https?$/ }).optional(),
 });
 
 export interface ApiConfig {
@@ -37,6 +39,11 @@ export interface ApiConfig {
   readonly paystackKeyEncryptionKey: Buffer;
   /** Paystack sends payers here after checkout, adding `?reference=…`. */
   readonly paystackCallbackUrl: string;
+  /**
+   * Where the outside world reaches this API, without a trailing slash. Paystack must be able
+   * to reach it, so in development it is usually a tunnel (ngrok, cloudflared).
+   */
+  readonly publicUrl: string;
 }
 
 /** @throws Error listing every invalid variable. */
@@ -45,8 +52,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   if (!parsed.success) {
     throw new Error(`Invalid API environment:\n${z.prettifyError(parsed.error)}`);
   }
-  const { PORT, WEB_ORIGIN, AUTH_SECRET, PAYSTACK_KEY_ENCRYPTION_KEY, PAYSTACK_CALLBACK_URL } =
-    parsed.data;
+  const {
+    PORT,
+    WEB_ORIGIN,
+    AUTH_SECRET,
+    PAYSTACK_KEY_ENCRYPTION_KEY,
+    PAYSTACK_CALLBACK_URL,
+    API_PUBLIC_URL,
+  } = parsed.data;
   const webOrigin = WEB_ORIGIN.replace(/\/+$/, "");
   return {
     port: PORT,
@@ -54,5 +67,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     serviceTokenKey: deriveServiceTokenKey(AUTH_SECRET),
     paystackKeyEncryptionKey: PAYSTACK_KEY_ENCRYPTION_KEY,
     paystackCallbackUrl: PAYSTACK_CALLBACK_URL ?? `${webOrigin}/dashboard`,
+    publicUrl: (API_PUBLIC_URL ?? `http://localhost:${PORT}`).replace(/\/+$/, ""),
   };
 }

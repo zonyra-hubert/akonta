@@ -6,6 +6,8 @@ import { createInitializePayment } from "./payments/initialize-payment.js";
 import { PrismaPaymentStore } from "./payments/payment-store.js";
 import { createPaystackConnections } from "./paystack/connection-service.js";
 import { PrismaConnectionStore } from "./paystack/connection-store.js";
+import { PrismaPaystackEventStore } from "./webhooks/event-store.js";
+import { createReceivePaystackWebhook } from "./webhooks/receive-paystack-webhook.js";
 
 const config = loadConfig();
 const db = getPrisma();
@@ -26,10 +28,17 @@ const app = createApp({
       callbackUrl: config.paystackCallbackUrl,
     }),
   },
+  webhooks: {
+    receivePaystackWebhook: createReceivePaystackWebhook({
+      connections: paystack,
+      events: new PrismaPaystackEventStore(db),
+    }),
+  },
 });
 
 const server = app.listen(config.port, () => {
   console.log(`akonta-api listening on http://localhost:${config.port}`);
+  console.log(`Paystack webhooks: ${config.publicUrl}/webhooks/paystack/<businessId>`);
 });
 
 function shutdown(signal: NodeJS.Signals): void {
