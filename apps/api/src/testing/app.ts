@@ -5,6 +5,8 @@ import { createInitializePayment } from "../payments/initialize-payment.js";
 import { InMemoryPaymentStore } from "../payments/payment-store.js";
 import { createPaystackConnections } from "../paystack/connection-service.js";
 import { InMemoryConnectionStore } from "../paystack/connection-store.js";
+import { InMemoryPaystackEventStore } from "../webhooks/event-store.js";
+import { createReceivePaystackWebhook } from "../webhooks/receive-paystack-webhook.js";
 import { TEST_TOKEN_KEY, fakeUsers } from "./auth.js";
 import { FakePaystack, TEST_SECRET_KEY } from "./paystack.js";
 
@@ -29,6 +31,8 @@ export function createTestApi() {
     callbackUrl: "http://localhost:3000/dashboard",
   });
 
+  const events = new InMemoryPaystackEventStore();
+
   const app: Express = createApp({
     databaseCheck: async () => {},
     v1: {
@@ -37,7 +41,8 @@ export function createTestApi() {
       paystack: connections,
       initializePayment,
     },
+    webhooks: { receivePaystackWebhook: createReceivePaystackWebhook({ connections, events }) },
   });
 
-  return { app, connectionStore, connections, paystack, payments };
+  return { app, connectionStore, connections, events, paystack, payments };
 }
