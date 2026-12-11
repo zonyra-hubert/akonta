@@ -19,3 +19,8 @@ export {
   type PaystackClientOptions,
 } from "./client.js";
 export { PaystackError, isPaystackError, type PaystackErrorCode } from "./errors.js";
+export {
+  PAYSTACK_SIGNATURE_HEADER,
+  computeWebhookSignature,
+  verifyWebhookSignature,
+} from "./webhook-signature.js";
