@@ -9,6 +9,7 @@ Built on Prisma 7 with the Rust-free `prisma-client` generator and the `pg` driv
 ```
 User ── (owns one) Business
 Business ─┬─ PaystackConnection (at most one)
+          ├─ PaystackEvent (verified webhook deliveries)
           ├─ Account ────────┐
           ├─ JournalEntry ── JournalLine (debit/credit one Account)
           ├─ Customer ── Invoice
@@ -25,13 +26,14 @@ Business ─┬─ PaystackConnection (at most one)
 | `Invoice` | A request for payment: `DRAFT` → `OPEN` → `PAID`, or `VOID`. |
 | `Payment` | A Paystack transaction. A successful one is posted as exactly one journal entry. |
 | `PaystackConnection` | A business's Paystack keys: mode, encrypted secret key, its last four characters and the public key. |
+| `PaystackEvent` | A verified Paystack webhook, stored as received. One row per event however many times Paystack retries it; `RECEIVED` until the background job acts on it. |
 | `User` | Someone who signs in. Owns at most one business; `businessId` is null until onboarding is done. |
 
 ## Conventions
 
 - **Money is integer pesewas** (`amountPesewas`, 1 GHS = 100 pesewas). No floats anywhere. A Postgres `INTEGER` caps a single amount at GHS 21,474,836.47, which is plenty for a small business.
 - **Every query filters by `businessId`.** Uniqueness is scoped per business too: account codes, invoice numbers, payment references, customer emails, idempotency keys.
-- **Idempotency is enforced by the database.** `JournalEntry` has a unique `(businessId, idempotencyKey)`, and `Payment` has a unique `(businessId, reference)`, so a retried Paystack webhook cannot post twice.
+- **Idempotency is enforced by the database.** `JournalEntry` has a unique `(businessId, idempotencyKey)`, and `Payment` has a unique `(businessId, reference)`, and `PaystackEvent` has a unique `(businessId, idempotencyKey)`, so a retried Paystack webhook is stored once and cannot post twice.
 - **Nothing financial is cascade-deleted.** All foreign keys are `ON DELETE RESTRICT`, except journal lines, which belong to their entry. Archive accounts and void invoices instead of deleting them.
 - **Invariants live in Postgres as well as in code.** `CHECK` constraints require positive line, invoice and payment amounts, fees between zero and the amount, non-blank idempotency keys and three-letter currency codes. Prisma does not model `CHECK` constraints, so they are in a hand-written migration.
 - **Users are not tenant data.** A `User` points at the business it owns rather than belonging to one. Emails are stored lower-cased (a `CHECK` constraint enforces it) and passwords only as scrypt hashes.

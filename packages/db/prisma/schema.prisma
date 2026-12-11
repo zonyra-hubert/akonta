@@ -34,6 +34,7 @@ model Business {
   owner          User?
   /// Set once the owner connects a Paystack account.
   paystack       PaystackConnection?
+  paystackEvents PaystackEvent[]
 
   @@map("businesses")
 }
@@ -80,6 +81,50 @@ model PaystackConnection {
   business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
 
   @@map("paystack_connections")
+}
+
+/// Where a stored webhook event is in its processing.
+enum PaystackEventStatus {
+  /// Verified and stored; waiting for the background job to act on it.
+  RECEIVED
+  /// Acted on (e.g. the payment was posted to the ledger).
+  PROCESSED
+  /// Nothing to do for this event type or state.
+  IGNORED
+  /// Processing gave up; kept for a person to look at.
+  FAILED
+}
+
+/// A Paystack webhook delivery whose signature checked out, stored exactly as received before
+/// anything acts on it. Retries of the same event collapse into one row, so whatever processes
+/// these rows sees each event once.
+model PaystackEvent {
+  id              String              @id @default(cuid())
+  businessId      String              @map("business_id")
+  /// e.g. "charge.success".
+  eventType       String              @map("event_type")
+  /// Same for every delivery of one event (see webhookIdempotencyKey). Unique per business.
+  idempotencyKey  String              @map("idempotency_key")
+  /// The transaction reference, when the event has one; links the event to its Payment.
+  reference       String?
+  /// The body byte-for-byte as Paystack signed it, so the signature can be checked again later.
+  rawBody         String              @map("raw_body")
+  /// The same body as JSONB, for querying.
+  payload         Json
+  status          PaystackEventStatus @default(RECEIVED)
+  /// 1 for the first delivery, plus one for every retry Paystack sent after it.
+  deliveryCount   Int                 @default(1) @map("delivery_count")
+  receivedAt      DateTime            @default(now()) @map("received_at")
+  lastDeliveredAt DateTime            @default(now()) @map("last_delivered_at")
+  processedAt     DateTime?           @map("processed_at")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@unique([businessId, idempotencyKey])
+  /// The background job polls for RECEIVED events, oldest first.
+  @@index([status, receivedAt])
+  @@index([businessId, reference])
+  @@map("paystack_events")
 }
 
 /// The five account classes of double-entry bookkeeping.
