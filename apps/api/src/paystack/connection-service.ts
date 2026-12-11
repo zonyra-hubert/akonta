@@ -4,6 +4,7 @@ import {
   createPaystackClient,
   keyLast4,
   parsePaystackKey,
+  verifyWebhookSignature,
   type PaystackClient,
 } from "@akonta/paystack";
 import { z } from "zod";
@@ -77,6 +78,13 @@ export interface PaystackConnections {
    * @throws PaystackConnectionError NOT_CONNECTED when the business has no keys.
    */
   clientFor(businessId: string): Promise<PaystackClient>;
+  /**
+   * Whether a webhook body carries a valid `x-paystack-signature` for the business's key.
+   * The key is unsealed only for the check and never leaves this service.
+   *
+   * @throws PaystackConnectionError NOT_CONNECTED when the business has no keys.
+   */
+  verifyWebhook(businessId: string, rawBody: Uint8Array, signature: string | undefined): Promise<boolean>;
 }
 
 export function createPaystackConnections({
@@ -114,13 +122,21 @@ export function createPaystackConnections({
     },
 
     async clientFor(businessId) {
-      const stored = await store.find(businessId);
-      if (!stored) {
-        throw new PaystackConnectionError("NOT_CONNECTED", "Connect Paystack before taking payments.");
-      }
-      return createClient(openSecret(stored.secretKeyCiphertext, encryptionKey, businessId));
+      return createClient(await secretKeyFor(businessId));
+    },
+
+    async verifyWebhook(businessId, rawBody, signature) {
+      return verifyWebhookSignature(rawBody, signature, await secretKeyFor(businessId));
     },
   };
+
+  async function secretKeyFor(businessId: string): Promise<string> {
+    const stored = await store.find(businessId);
+    if (!stored) {
+      throw new PaystackConnectionError("NOT_CONNECTED", "Connect Paystack before taking payments.");
+    }
+    return openSecret(stored.secretKeyCiphertext, encryptionKey, businessId);
+  }
 }
 
 /** Format checks that need no network: kinds, test mode, and a matching pair. */

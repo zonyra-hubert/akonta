@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { PaystackError } from "@akonta/paystack";
+import { PaystackError, computeWebhookSignature } from "@akonta/paystack";
 import { beforeEach, describe, expect, it } from "vitest";
 import { SecretBoxError, openSecret } from "../crypto/secret-box.js";
 import {
@@ -133,5 +133,39 @@ describe("clientFor", () => {
     await connections.connect("biz_1", { secretKey: TEST_SECRET_KEY });
     store.rows.set("biz_2", { ...store.rows.get("biz_1")!, businessId: "biz_2" });
     await expect(connections.clientFor("biz_2")).rejects.toBeInstanceOf(SecretBoxError);
+  });
+});
+
+describe("verifyWebhook", () => {
+  const body = Buffer.from('{"event":"charge.success","data":{"id":1,"reference":"akt-abc123"}}');
+
+  it("accepts a body signed with the business's secret key", async () => {
+    await connections.connect("biz_1", { secretKey: TEST_SECRET_KEY });
+    const signature = computeWebhookSignature(body, TEST_SECRET_KEY);
+    await expect(connections.verifyWebhook("biz_1", body, signature)).resolves.toBe(true);
+  });
+
+  it("rejects a signature made with a different key", async () => {
+    await connections.connect("biz_1", { secretKey: TEST_SECRET_KEY });
+    const signature = computeWebhookSignature(body, "sk_test_someone-elses-key-0000000000000000");
+    await expect(connections.verifyWebhook("biz_1", body, signature)).resolves.toBe(false);
+  });
+
+  it("rejects a missing signature", async () => {
+    await connections.connect("biz_1", { secretKey: TEST_SECRET_KEY });
+    await expect(connections.verifyWebhook("biz_1", body, undefined)).resolves.toBe(false);
+  });
+
+  it("checks against the business named, not any connected business", async () => {
+    await connections.connect("biz_1", { secretKey: TEST_SECRET_KEY });
+    const signature = computeWebhookSignature(body, TEST_SECRET_KEY);
+    expect(await codeOf(connections.verifyWebhook("biz_2", body, signature))).toBe("NOT_CONNECTED");
+  });
+
+  it("refuses to unseal a key row copied from another business", async () => {
+    await connections.connect("biz_1", { secretKey: TEST_SECRET_KEY });
+    store.rows.set("biz_2", { ...store.rows.get("biz_1")!, businessId: "biz_2" });
+    const signature = computeWebhookSignature(body, TEST_SECRET_KEY);
+    await expect(connections.verifyWebhook("biz_2", body, signature)).rejects.toBeInstanceOf(SecretBoxError);
   });
 });
