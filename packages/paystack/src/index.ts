@@ -24,3 +24,11 @@ export {
   computeWebhookSignature,
   verifyWebhookSignature,
 } from "./webhook-signature.js";
+export {
+  metadataBusinessId,
+  parseWebhookEvent,
+  paystackWebhookEventSchema,
+  webhookIdempotencyKey,
+  type ParseWebhookResult,
+  type PaystackWebhookEvent,
+} from "./webhook-event.js";
