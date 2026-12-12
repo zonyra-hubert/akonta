@@ -32,14 +32,17 @@ packages/
 
 ## Getting started
 
-Requirements: Node 22+, pnpm and PostgreSQL 16.
+Requirements: Node 22+, pnpm, PostgreSQL 16 and Redis 7 (for the job queue).
 
 ```bash
 pnpm install
 cp .env.example .env      # set DATABASE_URL, AUTH_SECRET and PAYSTACK_KEY_ENCRYPTION_KEY
 pnpm db:migrate           # create the tables
-pnpm dev
+pnpm dev                  # web on :3000, API on :4000
+pnpm dev:worker           # in a second terminal: posts Paystack payments to the ledger
 ```
+
+Redis is expected at `redis://localhost:6379` unless `REDIS_URL` says otherwise (`docker run -p 6379:6379 redis:7` is enough locally).
 
 `AUTH_SECRET` signs session cookies and the web-to-API service tokens; `PAYSTACK_KEY_ENCRYPTION_KEY` encrypts each business's Paystack secret key at rest. Generate each with `openssl rand -base64 32` and paste them into `.env`. Every app reads the single `.env` at the repo root, and the API refuses to start without them.
 
@@ -64,9 +67,26 @@ Paystack confirms payments by posting signed events to a URL you give it. Each b
 What the endpoint does with each delivery:
 
 - **Verifies before it reads.** The `x-paystack-signature` header must be the HMAC-SHA512 of the exact request bytes under that business's secret key (unsealed only for the check). Anything else is a `401` and is never parsed.
-- **Stores, then acknowledges.** A verified event is written to `paystack_events` exactly as received (raw body plus JSONB) with status `RECEIVED`, and Paystack gets a `200`. Nothing is posted to the ledger here; a background job does that next (day 7).
+- **Stores, queues, then acknowledges.** A verified event is written to `paystack_events` exactly as received (raw body plus JSONB) with status `RECEIVED`, its id is put on a BullMQ queue, and Paystack gets a `200`. Nothing is posted to the ledger in the request; the worker does that (below).
 - **Collapses retries.** Paystack resends until it sees a `200`. Each event gets an idempotency key (`<event>:id:<transaction id>`) that is unique per business in Postgres, so a retry, even one racing the original, only bumps `delivery_count` and is answered `200 { duplicate: true }`.
-- **Never crosses tenants.** An event whose metadata names a different business is refused (`422`), and so are malformed bodies (`400`). If storage fails the endpoint returns `500`, so Paystack tries again later.
+- **Never crosses tenants.** An event whose metadata names a different business is refused (`422`), and so are malformed bodies (`400`). If storage or the queue fails the endpoint returns `500`, so Paystack tries again later.
+
+### From payment to ledger: the posting worker
+
+`pnpm dev:worker` (or `pnpm --filter @akonta/api start:worker` after a build) runs a separate process that takes queued events and books each `charge.success` as one balanced journal entry:
+
+| Account | Debit | Credit |
+| --- | --- | --- |
+| 1010 Paystack balance | amount - fee | |
+| 6100 Payment processing fees | fee (omitted when 0) | |
+| 4000 Sales revenue | | amount |
+
+The payment is marked `SUCCESS` and linked to its entry, and the event becomes `PROCESSED`. Payments that did not start in Akonta (a Paystack payment page, say) are created on the way.
+
+- **Exactly once in the books.** The entry is posted under the idempotency key `paystack:charge.success:<reference>`, then the payment and event are updated in one transaction. A job that runs twice, crashes halfway or races another worker gets the same entry back instead of a second one.
+- **Wrong numbers are parked, not booked.** A charge whose amount or currency differs from the payment Akonta started, a non-GHS charge, a fee that swallows the payment or a body that does not parse is marked `FAILED` with a `failure_reason` straight away; retrying would not fix it. Other event types are marked `IGNORED`.
+- **Outages are retried.** Anything else (database down, a timeout) is retried with exponential backoff for about ten minutes, then marked `FAILED` with the last error.
+- **Postgres is the source of truth.** Jobs carry only the event id. Every minute the worker re-queues events still `RECEIVED` after a minute, so a job lost to a Redis restart or an enqueue timeout is picked up again.
 
 To try it without Paystack, sign a body yourself:
 
@@ -98,7 +118,14 @@ Database commands (`db:generate`, `db:migrate`, `db:deploy`, `db:studio`) and th
 pnpm test                 # unit tests (Vitest) across the workspace
 ```
 
-Database integration tests (ledger posting, sign-up and onboarding, Paystack connections, payments and webhook events) are skipped unless `TEST_DATABASE_URL` points at a throwaway Postgres database, whose schema they wipe and rebuild on every run. See [packages/ledger](./packages/ledger/README.md).
+Database integration tests (ledger posting, sign-up and onboarding, Paystack connections, payments, webhook events and payment posting) are skipped unless `TEST_DATABASE_URL` points at a throwaway Postgres database, whose schema they wipe and rebuild on every run. See [packages/ledger](./packages/ledger/README.md).
+
+Set `TEST_REDIS_URL` as well to run the end-to-end test that sends a signed webhook over HTTP, through a real BullMQ queue and worker, into the ledger:
+
+```bash
+TEST_DATABASE_URL=postgresql://akonta:akonta@localhost:5432/akonta_test \
+TEST_REDIS_URL=redis://localhost:6379/15 pnpm test
+```
 
 ## Scope
 
