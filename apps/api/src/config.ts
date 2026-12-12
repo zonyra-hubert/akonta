@@ -27,6 +27,10 @@ const envSchema = z.object({
   PAYSTACK_CALLBACK_URL: z.url({ protocol: /^https?$/ }).optional(),
   /** The API's public origin, used to build the webhook URL merchants give Paystack. */
   API_PUBLIC_URL: z.url({ protocol: /^https?$/ }).optional(),
+  /** Redis for the job queue that posts webhook events to the ledger. */
+  REDIS_URL: z.url({ protocol: /^rediss?$/, error: "REDIS_URL must be a redis:// or rediss:// URL" }).default(
+    "redis://localhost:6379",
+  ),
 });
 
 export interface ApiConfig {
@@ -44,6 +48,8 @@ export interface ApiConfig {
    * to reach it, so in development it is usually a tunnel (ngrok, cloudflared).
    */
   readonly publicUrl: string;
+  /** Where the Paystack event queue lives. */
+  readonly redisUrl: string;
 }
 
 /** @throws Error listing every invalid variable. */
@@ -59,6 +65,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     PAYSTACK_KEY_ENCRYPTION_KEY,
     PAYSTACK_CALLBACK_URL,
     API_PUBLIC_URL,
+    REDIS_URL,
   } = parsed.data;
   const webOrigin = WEB_ORIGIN.replace(/\/+$/, "");
   return {
@@ -68,5 +75,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     paystackKeyEncryptionKey: PAYSTACK_KEY_ENCRYPTION_KEY,
     paystackCallbackUrl: PAYSTACK_CALLBACK_URL ?? `${webOrigin}/dashboard`,
     publicUrl: (API_PUBLIC_URL ?? `http://localhost:${PORT}`).replace(/\/+$/, ""),
+    redisUrl: REDIS_URL,
   };
 }

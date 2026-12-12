@@ -17,6 +17,15 @@ describe("loadConfig", () => {
     expect(config.paystackKeyEncryptionKey).toHaveLength(32);
     expect(config.paystackCallbackUrl).toBe("http://localhost:3000/dashboard");
     expect(config.publicUrl).toBe("http://localhost:4000");
+    expect(config.redisUrl).toBe("redis://localhost:6379");
+  });
+
+  it("accepts redis:// and rediss:// URLs for REDIS_URL and nothing else", () => {
+    expect(loadConfig({ ...base, REDIS_URL: "rediss://default:pw@cache.internal:6380/2" }).redisUrl).toBe(
+      "rediss://default:pw@cache.internal:6380/2",
+    );
+    expect(() => loadConfig({ ...base, REDIS_URL: "http://localhost:6379" })).toThrow(/REDIS_URL/);
+    expect(() => loadConfig({ ...base, REDIS_URL: "localhost:6379" })).toThrow(/REDIS_URL/);
   });
 
   it("builds the default public URL from PORT, and lets API_PUBLIC_URL override it", () => {
