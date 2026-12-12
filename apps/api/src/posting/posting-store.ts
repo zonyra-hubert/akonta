@@ -64,6 +64,11 @@ export interface PostingStore {
    * event is no longer RECEIVED (another run already finished it).
    */
   closeEvent(eventId: string, closure: EventClosure): Promise<boolean>;
+  /**
+   * Ids of events still RECEIVED that arrived before `receivedBefore`, oldest first: events whose
+   * job was lost (Redis restarted, the enqueue timed out) and need queueing again.
+   */
+  listWaitingEventIds(receivedBefore: Date, limit: number): Promise<string[]>;
 }
 
 /** Trims a reason to fit the column and keep logs readable. */
@@ -148,6 +153,17 @@ export class PrismaPostingStore implements PostingStore {
       },
     });
     return count === 1;
+  }
+
+  async listWaitingEventIds(receivedBefore: Date, limit: number): Promise<string[]> {
+    // Served by the (status, received_at) index.
+    const rows = await this.db.paystackEvent.findMany({
+      where: { status: PaystackEventStatus.RECEIVED, receivedAt: { lt: receivedBefore } },
+      orderBy: { receivedAt: "asc" },
+      take: limit,
+      select: { id: true },
+    });
+    return rows.map((row) => row.id);
   }
 }
 
@@ -236,6 +252,14 @@ export class InMemoryPostingStore implements PostingStore {
       failureReason: closure.status === PaystackEventStatus.FAILED ? clampReason(closure.reason) : null,
     });
     return true;
+  }
+
+  async listWaitingEventIds(receivedBefore: Date, limit: number): Promise<string[]> {
+    return this.events
+      .filter((event) => event.status === PaystackEventStatus.RECEIVED && event.receivedAt < receivedBefore)
+      .sort((a, b) => a.receivedAt.getTime() - b.receivedAt.getTime())
+      .slice(0, limit)
+      .map((event) => event.id);
   }
 
   private paymentAt(businessId: string, reference: string): InMemoryPayment | undefined {
