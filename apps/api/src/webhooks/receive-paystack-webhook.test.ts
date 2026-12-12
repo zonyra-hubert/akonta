@@ -4,6 +4,7 @@ import { PaystackConnectionError, createPaystackConnections } from "../paystack/
 import { InMemoryConnectionStore } from "../paystack/connection-store.js";
 import { FakePaystack, TEST_SECRET_KEY } from "../testing/paystack.js";
 import { chargeSuccessEvent, signedDelivery } from "../testing/webhooks.js";
+import { InMemoryPaystackEventQueue } from "../posting/queue.js";
 import { InMemoryPaystackEventStore } from "./event-store.js";
 import {
   WebhookRejectedError,
@@ -12,6 +13,7 @@ import {
 } from "./receive-paystack-webhook.js";
 
 let events: InMemoryPaystackEventStore;
+let queue: InMemoryPaystackEventQueue;
 let receive: ReceivePaystackWebhook;
 
 beforeEach(async () => {
@@ -24,7 +26,8 @@ beforeEach(async () => {
   });
   await connections.connect("biz_1", { secretKey: TEST_SECRET_KEY });
   events = new InMemoryPaystackEventStore();
-  receive = createReceivePaystackWebhook({ connections, events });
+  queue = new InMemoryPaystackEventQueue();
+  receive = createReceivePaystackWebhook({ connections, events, queue });
 });
 
 async function rejectionOf(promise: Promise<unknown>): Promise<string> {
@@ -64,6 +67,52 @@ describe("receivePaystackWebhook", () => {
     expect(retry).toEqual({ eventId: "evt_1", eventType: "charge.success", duplicate: true });
     expect(events.rows).toHaveLength(1);
     expect(events.rows[0]?.deliveryCount).toBe(2);
+  });
+
+  it("queues each newly stored event for the posting job", async () => {
+    const received = await receive({ businessId: "biz_1", ...signedDelivery(chargeSuccessEvent()) });
+    expect(queue.eventIds).toEqual([received.eventId]);
+  });
+
+  it("queues a retry again while its first copy is still waiting", async () => {
+    const delivery = signedDelivery(chargeSuccessEvent());
+    await receive({ businessId: "biz_1", ...delivery });
+    queue.eventIds.length = 0; // as if the first enqueue was lost
+
+    await receive({ businessId: "biz_1", ...delivery });
+
+    expect(queue.eventIds).toEqual(["evt_1"]);
+  });
+
+  it("does not queue a retry of an event that has already been handled", async () => {
+    const delivery = signedDelivery(chargeSuccessEvent());
+    await receive({ businessId: "biz_1", ...delivery });
+    queue.eventIds.length = 0;
+    events.rows[0] = { ...events.rows[0]!, status: "PROCESSED" };
+
+    const retry = await receive({ businessId: "biz_1", ...delivery });
+
+    expect(retry.duplicate).toBe(true);
+    expect(queue.eventIds).toEqual([]);
+  });
+
+  it("fails the delivery when the event cannot be queued, keeping the stored row", async () => {
+    queue.failWith = new Error("Redis is down");
+    const delivery = signedDelivery(chargeSuccessEvent());
+
+    await expect(receive({ businessId: "biz_1", ...delivery })).rejects.toThrow("Redis is down");
+    expect(events.rows).toHaveLength(1);
+
+    queue.failWith = undefined;
+    const retry = await receive({ businessId: "biz_1", ...delivery });
+    expect(retry.duplicate).toBe(true);
+    expect(queue.eventIds).toEqual(["evt_1"]);
+  });
+
+  it("never queues a refused delivery", async () => {
+    const forged = { ...signedDelivery(chargeSuccessEvent()), signature: "0".repeat(128) };
+    await expect(receive({ businessId: "biz_1", ...forged })).rejects.toThrow();
+    expect(queue.eventIds).toEqual([]);
   });
 
   it("treats a different transaction as a new event", async () => {

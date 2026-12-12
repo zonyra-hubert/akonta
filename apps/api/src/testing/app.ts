@@ -4,6 +4,7 @@ import { createApp } from "../app.js";
 import { createInitializePayment } from "../payments/initialize-payment.js";
 import { InMemoryPaymentStore } from "../payments/payment-store.js";
 import { createPaystackConnections } from "../paystack/connection-service.js";
+import { InMemoryPaystackEventQueue } from "../posting/queue.js";
 import { InMemoryConnectionStore } from "../paystack/connection-store.js";
 import { InMemoryPaystackEventStore } from "../webhooks/event-store.js";
 import { createReceivePaystackWebhook } from "../webhooks/receive-paystack-webhook.js";
@@ -32,6 +33,7 @@ export function createTestApi() {
   });
 
   const events = new InMemoryPaystackEventStore();
+  const queue = new InMemoryPaystackEventQueue();
 
   const app: Express = createApp({
     databaseCheck: async () => {},
@@ -42,8 +44,8 @@ export function createTestApi() {
       initializePayment,
       publicUrl: "https://api.akonta.test",
     },
-    webhooks: { receivePaystackWebhook: createReceivePaystackWebhook({ connections, events }) },
+    webhooks: { receivePaystackWebhook: createReceivePaystackWebhook({ connections, events, queue }) },
   });
 
-  return { app, connectionStore, connections, events, paystack, payments };
+  return { app, connectionStore, connections, events, paystack, payments, queue };
 }

@@ -6,6 +6,7 @@ import { createInitializePayment } from "./payments/initialize-payment.js";
 import { PrismaPaymentStore } from "./payments/payment-store.js";
 import { createPaystackConnections } from "./paystack/connection-service.js";
 import { PrismaConnectionStore } from "./paystack/connection-store.js";
+import { createPaystackEventQueue, redisConnection } from "./posting/queue.js";
 import { PrismaPaystackEventStore } from "./webhooks/event-store.js";
 import { createReceivePaystackWebhook } from "./webhooks/receive-paystack-webhook.js";
 
@@ -15,6 +16,8 @@ const paystack = createPaystackConnections({
   store: new PrismaConnectionStore(db),
   encryptionKey: config.paystackKeyEncryptionKey,
 });
+// Stored webhook events go here; the worker process (src/worker.ts) posts them to the ledger.
+const eventQueue = createPaystackEventQueue({ connection: redisConnection(config.redisUrl) });
 
 const app = createApp({
   webOrigin: config.webOrigin,
@@ -33,6 +36,7 @@ const app = createApp({
     receivePaystackWebhook: createReceivePaystackWebhook({
       connections: paystack,
       events: new PrismaPaystackEventStore(db),
+      queue: eventQueue,
     }),
   },
 });
@@ -45,7 +49,7 @@ const server = app.listen(config.port, () => {
 function shutdown(signal: NodeJS.Signals): void {
   console.log(`${signal} received, shutting down`);
   server.close(() => {
-    void disconnectPrisma().finally(() => process.exit(0));
+    void Promise.allSettled([eventQueue.close(), disconnectPrisma()]).finally(() => process.exit(0));
   });
 }
 

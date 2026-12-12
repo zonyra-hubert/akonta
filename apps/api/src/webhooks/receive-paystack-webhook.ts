@@ -1,7 +1,8 @@
 import { isUtf8 } from "node:buffer";
-import type { Prisma } from "@akonta/db";
+import { PaystackEventStatus, type Prisma } from "@akonta/db";
 import { metadataBusinessId, parseWebhookEvent, webhookIdempotencyKey } from "@akonta/paystack";
 import type { PaystackConnections } from "../paystack/connection-service.js";
+import type { PaystackEventQueue } from "../posting/queue.js";
 import type { PaystackEventStore } from "./event-store.js";
 
 export type WebhookRejectionCode =
@@ -44,14 +45,20 @@ export type ReceivePaystackWebhook = (delivery: WebhookDelivery) => Promise<Rece
 export interface ReceivePaystackWebhookOptions {
   readonly connections: Pick<PaystackConnections, "verifyWebhook">;
   readonly events: PaystackEventStore;
+  /** Hands stored events to the job that posts them to the ledger. */
+  readonly queue: Pick<PaystackEventQueue, "enqueue">;
 }
 
 /**
  * Accepts one Paystack webhook delivery for a business and stores it, once.
  *
- * Nothing about the event is acted on here: the job that turns payments into ledger entries
- * (day 7) reads the stored rows. Keeping the receiver to "verify, then write one row" makes
- * it fast (Paystack wants a 200 promptly or it retries) and makes every retry harmless.
+ * Nothing about the event is acted on here: once the row is stored, its id is put on the job
+ * queue and the posting worker does the bookkeeping. Keeping the receiver to "verify, store,
+ * enqueue" makes it fast (Paystack wants a 200 promptly or it retries) and every retry harmless.
+ *
+ * The row is written before the job is queued, so a job never points at nothing. If queueing
+ * fails, the request fails, Paystack retries, and the retry (a duplicate of a row that is still
+ * RECEIVED) queues it again. The worker's recovery sweep is the backstop for the rest.
  *
  * The order is deliberate. The signature is checked first, against the raw bytes, so nothing
  * an attacker sends is parsed or trusted before it is authenticated. Only then is the body
@@ -63,6 +70,7 @@ export interface ReceivePaystackWebhookOptions {
 export function createReceivePaystackWebhook({
   connections,
   events,
+  queue,
 }: ReceivePaystackWebhookOptions): ReceivePaystackWebhook {
   return async ({ businessId, rawBody, signature }) => {
     if (!(await connections.verifyWebhook(businessId, rawBody, signature))) {
@@ -97,6 +105,10 @@ export function createReceivePaystackWebhook({
       // The whole body, including any top-level fields the schema does not model.
       payload: JSON.parse(text) as Prisma.InputJsonValue,
     });
+
+    // Also for a retry while the first copy is still waiting: its job may never have been queued.
+    // The job id is the event id, so queueing it again cannot double-process it.
+    if (stored.status === PaystackEventStatus.RECEIVED) await queue.enqueue(stored.id);
 
     return { eventId: stored.id, eventType: stored.eventType, duplicate };
   };

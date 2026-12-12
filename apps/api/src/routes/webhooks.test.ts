@@ -69,6 +69,26 @@ describe("POST /webhooks/paystack/:businessId", () => {
     expect(events.rows[0]?.rawBody).toBe(pretty);
   });
 
+  it("queues the stored event for posting before answering", async () => {
+    const { app, events, queue } = await connectedApi();
+    const { rawBody, signature } = signedDelivery(chargeSuccessEvent());
+
+    await deliver(app, PATH, rawBody, signature);
+
+    expect(queue.eventIds).toEqual([events.rows[0]?.id]);
+  });
+
+  it("returns 500 when the event cannot be queued, so Paystack retries", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { app, queue } = await connectedApi();
+    queue.failWith = new Error("Redis is down");
+    const { rawBody, signature } = signedDelivery(chargeSuccessEvent());
+
+    const response = await deliver(app, PATH, rawBody, signature);
+
+    expect(response.status).toBe(500);
+  });
+
   it("returns 200 with duplicate: true for a retry, and stores nothing new", async () => {
     const { app, events } = await connectedApi();
     const { rawBody, signature } = signedDelivery(chargeSuccessEvent());
