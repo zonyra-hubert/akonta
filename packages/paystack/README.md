@@ -45,3 +45,16 @@ const key = webhookIdempotencyKey(parsed.event, rawBody); // e.g. "charge.succes
 - `parseWebhookEvent` validates only the shared `{ event, data }` envelope (event name, `data.id`, `data.reference`, `data.domain`); every other field passes through.
 - `webhookIdempotencyKey` is identical for every retry of an event: event type plus Paystack's object id, else the reference, else a SHA-256 of the body.
 - `metadataBusinessId` reads the `akonta_business_id` we attach at initialise time, for cross-checking the tenant.
+
+### Reading a paid transaction
+
+```ts
+import { parseChargeSuccess } from "@akonta/paystack";
+
+const result = parseChargeSuccess(JSON.parse(rawBody)); // after the signature checks out
+if (result.ok) {
+  const { reference, amountPesewas, feesPesewas, paidAt } = result.charge;
+}
+```
+
+`parseChargeSuccess` accepts only `charge.success` events whose `data.status` is `"success"`, and checks just what bookkeeping needs: a whole, positive `amount` and non-negative `fees` (both already in pesewas for GHS, never converted), an ISO 4217 `currency`, and a readable `paid_at`. A missing fee reads as `0`; the payer's email is lower-cased. Problems come back as `{ ok: false, reason }` naming the field, so the caller can record why an event was not booked.

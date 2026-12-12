@@ -25,6 +25,13 @@ export {
   verifyWebhookSignature,
 } from "./webhook-signature.js";
 export {
+  CHARGE_SUCCESS_EVENT,
+  chargeSuccessDataSchema,
+  parseChargeSuccess,
+  type ParseChargeResult,
+  type PaystackCharge,
+} from "./charge.js";
+export {
   metadataBusinessId,
   parseWebhookEvent,
   paystackWebhookEventSchema,
