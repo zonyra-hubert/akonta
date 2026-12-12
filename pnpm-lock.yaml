@@ -20,6 +20,9 @@ importers:
       '@akonta/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@akonta/ledger':
+        specifier: workspace:*
+        version: link:../../packages/ledger
       '@akonta/paystack':
         specifier: workspace:*
         version: link:../../packages/paystack
