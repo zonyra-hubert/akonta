@@ -78,3 +78,29 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     redisUrl: REDIS_URL,
   };
 }
+
+const workerEnvSchema = z.object({
+  DATABASE_URL: envSchema.shape.DATABASE_URL,
+  REDIS_URL: envSchema.shape.REDIS_URL,
+  /** Jobs the worker runs at once. */
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
+});
+
+export interface WorkerConfig {
+  readonly redisUrl: string;
+  readonly concurrency: number;
+}
+
+/**
+ * Environment for the payment-posting worker (src/worker.ts). It never verifies service tokens
+ * or Paystack keys, so unlike the API it does not need AUTH_SECRET or the encryption key.
+ *
+ * @throws Error listing every invalid variable.
+ */
+export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
+  const parsed = workerEnvSchema.safeParse(env);
+  if (!parsed.success) {
+    throw new Error(`Invalid worker environment:\n${z.prettifyError(parsed.error)}`);
+  }
+  return { redisUrl: parsed.data.REDIS_URL, concurrency: parsed.data.WORKER_CONCURRENCY };
+}

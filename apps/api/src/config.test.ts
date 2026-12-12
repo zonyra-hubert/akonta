@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "./config.js";
+import { loadConfig, loadWorkerConfig } from "./config.js";
 
 const base = {
   AUTH_SECRET: "a-long-enough-auth-secret-value",
@@ -65,5 +65,33 @@ describe("loadConfig", () => {
 
   it("rejects a port that is not a port", () => {
     expect(() => loadConfig({ ...base, PORT: "99999" })).toThrow(/PORT/);
+  });
+});
+
+describe("loadWorkerConfig", () => {
+  it("needs only the database, with defaults for Redis and concurrency", () => {
+    expect(loadWorkerConfig({ DATABASE_URL: "postgresql://localhost/akonta" })).toEqual({
+      redisUrl: "redis://localhost:6379",
+      concurrency: 5,
+    });
+  });
+
+  it("reads REDIS_URL and WORKER_CONCURRENCY", () => {
+    expect(
+      loadWorkerConfig({
+        DATABASE_URL: "postgresql://localhost/akonta",
+        REDIS_URL: "rediss://cache.internal:6380",
+        WORKER_CONCURRENCY: "12",
+      }),
+    ).toEqual({ redisUrl: "rediss://cache.internal:6380", concurrency: 12 });
+  });
+
+  it("rejects a missing database and out-of-range concurrency", () => {
+    expect(() => loadWorkerConfig({})).toThrow(/DATABASE_URL/);
+    for (const value of ["0", "51", "2.5", "many"]) {
+      expect(() => loadWorkerConfig({ DATABASE_URL: "postgresql://x", WORKER_CONCURRENCY: value })).toThrow(
+        /WORKER_CONCURRENCY/,
+      );
+    }
   });
 });
