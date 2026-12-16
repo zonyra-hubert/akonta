@@ -51,3 +51,4 @@ export {
 export { InMemoryLedgerRepository, type InMemoryAccount } from "./in-memory-repository.js";
 export { PrismaLedgerRepository } from "./prisma-repository.js";
 export { createLedgerReports, type LedgerReportRepository, type LedgerReports } from "./reports.js";
+export { PrismaLedgerReportRepository } from "./prisma-report-repository.js";

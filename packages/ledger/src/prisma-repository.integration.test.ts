@@ -20,7 +20,10 @@ import pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { IdempotencyConflictError, UnbalancedEntryError } from "./errors.js";
 import { createLedgerService, type LedgerService } from "./ledger-service.js";
+import { MAX_LINE_PESEWAS } from "./money.js";
+import { PrismaLedgerReportRepository } from "./prisma-report-repository.js";
 import { PrismaLedgerRepository } from "./prisma-repository.js";
+import { createLedgerReports } from "./reports.js";
 import { IdempotencyKeyTakenError } from "./repository.js";
 import type { PostEntryInput } from "./schema.js";
 
@@ -199,5 +202,60 @@ describe.skipIf(!databaseUrl)("PrismaLedgerRepository (PostgreSQL)", () => {
     });
     await expect(ledger.postEntry(unbalanced)).rejects.toBeInstanceOf(UnbalancedEntryError);
     expect(await db.journalEntry.count({ where: { businessId } })).toBe(0);
+  });
+
+  describe("revenue report", () => {
+    const day = { from: new Date("2026-12-08T00:00:00.000Z"), to: new Date("2026-12-09T00:00:00.000Z") };
+
+    function sale(amountPesewas: number, occurredAt: string, owner = businessId) {
+      return ledger.postEntry(
+        cashSale({
+          businessId: owner,
+          occurredAt,
+          lines: [
+            { accountCode: CASH, side: EntrySide.DEBIT, amountPesewas },
+            { accountCode: SALES_REVENUE, side: EntrySide.CREDIT, amountPesewas },
+          ],
+        }),
+      );
+    }
+
+    function revenue() {
+      return createLedgerReports(new PrismaLedgerReportRepository(db)).revenue(businessId, day);
+    }
+
+    it("is zero, not null, on empty books", async () => {
+      await expect(revenue()).resolves.toBe(0);
+    });
+
+    it("nets refunds and keeps to the half-open range", async () => {
+      await sale(1, "2026-12-07T23:59:59.999Z");
+      await sale(2_000, day.from.toISOString());
+      await sale(300, "2026-12-08T23:59:59.999Z");
+      await sale(40_000, day.to.toISOString());
+      await ledger.postEntry(
+        cashSale({
+          lines: [
+            { accountCode: SALES_REVENUE, side: EntrySide.DEBIT, amountPesewas: 500 },
+            { accountCode: CASH, side: EntrySide.CREDIT, amountPesewas: 500 },
+          ],
+        }),
+      );
+      await expect(revenue()).resolves.toBe(1_800);
+    });
+
+    it("counts only this business's books", async () => {
+      const other = await db.business.create({ data: { name: "Kofi Prints" } });
+      await db.account.createMany({ data: defaultAccountsFor(other.id) });
+      await sale(99_999, "2026-12-08T10:00:00Z", other.id);
+      await sale(2_500, "2026-12-08T10:00:00Z");
+      await expect(revenue()).resolves.toBe(2_500);
+    });
+
+    it("adds past the 32-bit limit of a single line", async () => {
+      await sale(MAX_LINE_PESEWAS, "2026-12-08T10:00:00Z");
+      await sale(MAX_LINE_PESEWAS, "2026-12-08T11:00:00Z");
+      await expect(revenue()).resolves.toBe(MAX_LINE_PESEWAS * 2);
+    });
   });
 });
