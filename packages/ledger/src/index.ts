@@ -8,6 +8,7 @@ export {
 export {
   ArchivedAccountError,
   IdempotencyConflictError,
+  InvalidDateRangeError,
   InvalidEntryError,
   LedgerError,
   UnbalancedEntryError,
@@ -16,6 +17,7 @@ export {
   type LedgerErrorCode,
   type LedgerIssue,
 } from "./errors.js";
+export { assertDateRange, type DateRange } from "./date-range.js";
 export {
   MAX_LINES_PER_ENTRY,
   journalLineInputSchema,

@@ -8,7 +8,8 @@ export type LedgerErrorCode =
   | "UNBALANCED_ENTRY"
   | "UNKNOWN_ACCOUNT"
   | "ARCHIVED_ACCOUNT"
-  | "IDEMPOTENCY_CONFLICT";
+  | "IDEMPOTENCY_CONFLICT"
+  | "INVALID_DATE_RANGE";
 
 /** Base class for every error the ledger raises on purpose. */
 export abstract class LedgerError extends Error {
@@ -87,6 +88,15 @@ export class IdempotencyConflictError extends LedgerError {
     super(
       `Idempotency key "${idempotencyKey}" was already used by entry ${existingEntryId} with different contents`,
     );
+  }
+}
+
+/** A report was asked for over dates that do not form a range. */
+export class InvalidDateRangeError extends LedgerError {
+  readonly code = "INVALID_DATE_RANGE";
+
+  constructor(problem: string) {
+    super(`Invalid date range: ${problem}`);
   }
 }
 
