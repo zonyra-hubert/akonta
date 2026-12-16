@@ -5,55 +5,16 @@
  * Skipped unless TEST_DATABASE_URL is set. That database's `public` schema is DROPPED and
  * rebuilt from the migrations on every run, so never point it at real data.
  */
-import { readdir, readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { DEFAULT_CHART_OF_ACCOUNTS, createPrismaClient, type PrismaClient } from "@akonta/db";
-import pg from "pg";
+import type pg from "pg";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { PrismaUserStore } from "@/lib/auth/prisma-user-store";
 import { EmailTakenError, authenticate, registerUser } from "@/lib/auth/users";
+import { claimTestDatabase } from "@/lib/testing/database";
 import { AlreadyOnboardedError, OwnerNotFoundError, onboardBusiness } from "./onboarding";
 import { PrismaOnboardingStore } from "./prisma-onboarding-store";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
-const MIGRATIONS_DIR = fileURLToPath(new URL("../../../../packages/db/prisma/migrations", import.meta.url));
-
-async function resetDatabase(url: string): Promise<void> {
-  const client = new pg.Client({ connectionString: url });
-  await client.connect();
-  try {
-    await client.query("DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;");
-    const migrations = (await readdir(MIGRATIONS_DIR, { withFileTypes: true }))
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort();
-    for (const name of migrations) {
-      await client.query(await readFile(`${MIGRATIONS_DIR}/${name}/migration.sql`, "utf8"));
-    }
-  } finally {
-    await client.end();
-  }
-}
-
-/**
- * Integration suites in different packages share TEST_DATABASE_URL and Turbo runs them in
- * parallel, so each holds this session-level advisory lock from reset to teardown and
- * they never rebuild the schema under each other. Closing the client releases the lock.
- */
-const TEST_DATABASE_LOCK = 727_274;
-
-async function claimTestDatabase(url: string): Promise<pg.Client> {
-  const lock = new pg.Client({ connectionString: url });
-  await lock.connect();
-  try {
-    await lock.query("SELECT pg_advisory_lock($1)", [TEST_DATABASE_LOCK]);
-    await resetDatabase(url);
-    return lock;
-  } catch (error) {
-    await lock.end();
-    throw error;
-  }
-}
 
 describe.skipIf(!databaseUrl)("auth and onboarding stores (PostgreSQL)", () => {
   let lock: pg.Client | undefined;
