@@ -1,9 +1,8 @@
 import { disconnectPaystackAction } from "@/app/dashboard/paystack-actions";
+import { formatDateTime } from "@/lib/dates";
 import type { PaystackCardState } from "@/lib/paystack/connection-state";
 import { ConnectPaystackForm } from "./connect-paystack-form";
 import { TestPaymentForm } from "./test-payment-form";
-
-const dateFormat = new Intl.DateTimeFormat("en-GH", { dateStyle: "medium", timeStyle: "short" });
 
 /** Connect Paystack, or, once connected, show the key and try a test payment. */
 export function PaystackCard({ state, ownerEmail }: { state: PaystackCardState; ownerEmail: string }) {
@@ -44,7 +43,7 @@ export function PaystackCard({ state, ownerEmail }: { state: PaystackCardState; 
               </div>
               <div>
                 <dt className="text-stone-500">Connected</dt>
-                <dd>{dateFormat.format(state.connection.connectedAt)}</dd>
+                <dd>{formatDateTime(state.connection.connectedAt)}</dd>
               </div>
             </dl>
 
