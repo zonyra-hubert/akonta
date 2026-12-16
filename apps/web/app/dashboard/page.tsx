@@ -1,12 +1,14 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { Suspense } from "react";
 import { SignOutButton } from "@/components/auth/sign-out-button";
-import { PaystackCard } from "@/components/paystack/paystack-card";
-import { getApiClient } from "@/lib/api/client";
+import { DashboardSection, LoadingNote } from "@/components/dashboard/dashboard-section";
+import { RecentPaymentsSection } from "@/components/dashboard/recent-payments-section";
+import { RevenueSection } from "@/components/dashboard/revenue-section";
+import { PaystackSection } from "@/components/paystack/paystack-section";
 import { getBusinessSummary } from "@/lib/business/summary";
 import { homePathFor } from "@/lib/auth/routes";
 import { requireUser } from "@/lib/auth/session";
-import { loadPaystackCardState } from "@/lib/paystack/connection-state";
 
 export const metadata: Metadata = { title: "Dashboard · Akonta" };
 
@@ -19,16 +21,13 @@ export default async function DashboardPage({ searchParams }: DashboardProps) {
   const user = await requireUser();
   if (!user.businessId) redirect(homePathFor(user));
 
-  const [business, paystack, { reference }] = await Promise.all([
-    getBusinessSummary(user.businessId),
-    loadPaystackCardState(getApiClient().forUser(user.id)),
-    searchParams,
-  ]);
+  const [business, { reference }] = await Promise.all([getBusinessSummary(user.businessId), searchParams]);
   // The user row points at a business that is gone; onboarding cannot fix that, so fail loudly.
   if (!business) throw new Error(`Business ${user.businessId} for user ${user.id} was not found.`);
 
   const returnedReference = typeof reference === "string" ? reference : undefined;
-  const connected = paystack.status === "connected";
+  // One clock reading for the whole page, so every section agrees on what "today" is.
+  const now = new Date();
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-3xl flex-col gap-10 px-6 py-10">
@@ -47,22 +46,17 @@ export default async function DashboardPage({ searchParams }: DashboardProps) {
         </p>
       )}
 
-      <section className="rounded-xl border border-stone-200 bg-white p-6">
-        <h2 className="text-lg font-semibold">Your books are open</h2>
-        <p className="mt-1 text-stone-600">
-          {business.accountCount} accounts are ready in {business.currency}. Every payment will be
-          recorded as a balanced journal entry.
-        </p>
-        <ol className="mt-4 list-inside list-decimal space-y-1 text-stone-700">
-          <li className="text-stone-400 line-through">Create your account</li>
-          <li className="text-stone-400 line-through">Set up your business</li>
-          <li className={connected ? "text-stone-400 line-through" : undefined}>
-            Connect Paystack in test mode
-          </li>
-        </ol>
-      </section>
+      <DashboardSection id="revenue" title="Revenue" loadingLabel="Adding up your sales…">
+        <RevenueSection businessId={business.id} now={now} />
+      </DashboardSection>
 
-      <PaystackCard state={paystack} ownerEmail={user.email} />
+      <DashboardSection id="recent-payments" title="Recent payments" loadingLabel="Loading your payments…">
+        <RecentPaymentsSection businessId={business.id} now={now} />
+      </DashboardSection>
+
+      <Suspense fallback={<LoadingNote label="Checking your Paystack connection…" />}>
+        <PaystackSection user={user} business={business} />
+      </Suspense>
 
       <p className="text-sm text-stone-500">Signed in as {user.email}</p>
     </main>
