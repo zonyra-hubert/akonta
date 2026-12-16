@@ -34,6 +34,19 @@ const { entry, created } = await ledger.postEntry({
 
 Only then is the entry written, together with its lines in a single transaction.
 
+## Reports
+
+```ts
+import { PrismaLedgerReportRepository, createLedgerReports } from "@akonta/ledger";
+
+const reports = createLedgerReports(new PrismaLedgerReportRepository(getPrisma()));
+const pesewas = await reports.revenue(businessId, { from: startOfDay, to: now });
+```
+
+- **Revenue** is credits less debits across every `REVENUE` account, so refunds and corrections reduce it and it can be negative. Paystack sales count gross; the fee is an expense.
+- **Ranges are half-open** (`from` included, `to` excluded), so back-to-back periods never share an entry.
+- **Reading is separate from posting.** Reports take a `LedgerReportRepository`, which has no way to write.
+
 ## Errors
 
 Every deliberate failure extends `LedgerError` and has a stable `code`, so API handlers and the agent can map them without parsing messages.
@@ -45,6 +58,7 @@ Every deliberate failure extends `LedgerError` and has a stable `code`, so API h
 | `UnknownAccountError` | `UNKNOWN_ACCOUNT` | An account code is not in the business's chart |
 | `ArchivedAccountError` | `ARCHIVED_ACCOUNT` | An account has been archived |
 | `IdempotencyConflictError` | `IDEMPOTENCY_CONFLICT` | A key was reused for a different transaction |
+| `InvalidDateRangeError` | `INVALID_DATE_RANGE` | A report's dates are invalid or run backwards |
 
 ## Design
 

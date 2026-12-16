@@ -97,6 +97,14 @@ curl -X POST "http://localhost:4000/webhooks/paystack/<businessId>" \
   -H 'Content-Type: application/json' -H "x-paystack-signature: $SIG" --data-binary "$BODY"
 ```
 
+### The dashboard
+
+`/dashboard` opens with revenue today, this week and this month, then the eight latest payments with their status.
+
+- **Revenue comes from the ledger**, not the payments table: credits less debits on every revenue account, so it is gross of Paystack fees, net of refunds and always agrees with the books. A payment shows as `Pending` in the list straight away, and counts as revenue once the worker has posted it, so `pnpm dev:worker` must be running.
+- **Comparisons are like for like.** At 2pm, today is compared with yesterday up to 2pm, and likewise for the week (from Monday) and the month. Days are Ghana days (GMT, no daylight saving) wherever the server runs.
+- **Sections load independently.** Each is a Server Component that queries Postgres directly and streams in when it is ready.
+
 The web app never sends a session cookie or key to the API from the browser. Its server mints a one-minute token for the signed-in user (see [packages/service-auth](./packages/service-auth/src/service-token.ts)), and the API exposes:
 
 | Method | Path | What it does |
@@ -118,7 +126,7 @@ Database commands (`db:generate`, `db:migrate`, `db:deploy`, `db:studio`) and th
 pnpm test                 # unit tests (Vitest) across the workspace
 ```
 
-Database integration tests (ledger posting, sign-up and onboarding, Paystack connections, payments, webhook events and payment posting) are skipped unless `TEST_DATABASE_URL` points at a throwaway Postgres database, whose schema they wipe and rebuild on every run. See [packages/ledger](./packages/ledger/README.md).
+Database integration tests (ledger posting, sign-up and onboarding, the dashboard, Paystack connections, payments, webhook events and payment posting) are skipped unless `TEST_DATABASE_URL` points at a throwaway Postgres database, whose schema they wipe and rebuild on every run. See [packages/ledger](./packages/ledger/README.md).
 
 Set `TEST_REDIS_URL` as well to run the end-to-end test that sends a signed webhook over HTTP, through a real BullMQ queue and worker, into the ledger:
 
