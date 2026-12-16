@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@akonta/db": "workspace:*",
+    "@akonta/ledger": "workspace:*",
     "@akonta/service-auth": "workspace:*",
     "dotenv": "^17.4.2",
     "next": "^15.5.0",
