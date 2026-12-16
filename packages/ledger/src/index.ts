@@ -50,3 +50,4 @@ export {
 } from "./repository.js";
 export { InMemoryLedgerRepository, type InMemoryAccount } from "./in-memory-repository.js";
 export { PrismaLedgerRepository } from "./prisma-repository.js";
+export { createLedgerReports, type LedgerReportRepository, type LedgerReports } from "./reports.js";

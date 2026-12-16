@@ -1,4 +1,8 @@
 import { randomUUID } from "node:crypto";
+import type { AccountType } from "@akonta/db";
+import { entryTotals, type EntryTotals } from "./balance.js";
+import { isWithin, type DateRange } from "./date-range.js";
+import type { LedgerReportRepository } from "./reports.js";
 import {
   IdempotencyKeyTakenError,
   type LedgerAccount,
@@ -13,11 +17,11 @@ export interface InMemoryAccount extends LedgerAccount {
 }
 
 /**
- * A {@link LedgerRepository} backed by arrays, for unit tests of code that posts entries.
- * It honours the same contract as the Prisma repository, including the per-business
- * unique idempotency key.
+ * A {@link LedgerRepository} backed by arrays, for unit tests of code that posts entries or
+ * reports on them. It honours the same contract as the Prisma repositories, including the
+ * per-business unique idempotency key.
  */
-export class InMemoryLedgerRepository implements LedgerRepository {
+export class InMemoryLedgerRepository implements LedgerRepository, LedgerReportRepository {
   readonly accounts: InMemoryAccount[];
   readonly entries: PostedEntry[] = [];
 
@@ -56,7 +60,7 @@ export class InMemoryLedgerRepository implements LedgerRepository {
       lines: entry.lines.map((line) => ({
         id: randomUUID(),
         accountId: line.accountId,
-        accountCode: this.codeOf(line.accountId),
+        accountCode: this.accountWithId(line.accountId).code,
         side: line.side,
         amountPesewas: line.amountPesewas,
         memo: line.memo,
@@ -66,9 +70,17 @@ export class InMemoryLedgerRepository implements LedgerRepository {
     return posted;
   }
 
-  private codeOf(accountId: string): string {
+  async sumLinesByAccountType(businessId: string, type: AccountType, range: DateRange): Promise<EntryTotals> {
+    const lines = this.entries
+      .filter((entry) => entry.businessId === businessId && isWithin(entry.occurredAt, range))
+      .flatMap((entry) => entry.lines)
+      .filter((line) => this.accountWithId(line.accountId).type === type);
+    return entryTotals(lines);
+  }
+
+  private accountWithId(accountId: string): InMemoryAccount {
     const account = this.accounts.find((a) => a.id === accountId);
     if (!account) throw new Error(`No account with id ${accountId}`);
-    return account.code;
+    return account;
   }
 }
