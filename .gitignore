@@ -9,3 +9,5 @@ coverage
 !.env.example
 *.log
 .DS_Store
+# Redis snapshots, written to wherever a local redis-server was started
+*.rdb
