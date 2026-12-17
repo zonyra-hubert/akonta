@@ -230,7 +230,9 @@ describe.skipIf(!databaseUrl || !redisUrl)("Paystack webhook to ledger (PostgreS
       payload: event,
     });
 
-    expect(await sweepWaitingEvents({ store, queue, graceMs: 0 })).toBe(1);
+    // Sweep from a minute ahead: at the event's own millisecond it is not yet "older than now".
+    const now = () => new Date(Date.now() + 60_000);
+    expect(await sweepWaitingEvents({ store, queue, graceMs: 0, now })).toBe(1);
 
     expect((await settled(reference)).status).toBe(PaystackEventStatus.PROCESSED);
     expect(await db.journalEntry.count({ where: { businessId } })).toBe(1);
