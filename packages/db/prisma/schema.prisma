@@ -18,12 +18,15 @@ datasource db {
 
 /// The tenant. Every other record belongs to exactly one business.
 model Business {
-  id        String   @id @default(cuid())
-  name      String
+  id                String   @id @default(cuid())
+  name              String
   /// ISO 4217 code. Only GHS is supported for now.
-  currency  String   @default("GHS") @db.Char(3)
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  currency          String   @default("GHS") @db.Char(3)
+  /// The last invoice number handed out (7 for "INV-0007"). Incremented in the transaction that
+  /// creates the invoice, so numbers never repeat and never skip.
+  lastInvoiceNumber Int      @default(0) @map("last_invoice_number")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
 
   accounts       Account[]
   journalEntries JournalEntry[]
@@ -222,7 +225,7 @@ model Customer {
   id         String   @id @default(cuid())
   businessId String   @map("business_id")
   name       String
-  /// Optional, but unique within a business when present.
+  /// Optional, but unique within a business when present. Stored lower-cased.
   email      String?
   /// Free text so mobile money numbers keep their original formatting.
   phone      String?
@@ -256,12 +259,15 @@ model Invoice {
   status            InvoiceStatus @default(DRAFT)
   description       String?
   amountPesewas     Int           @map("amount_pesewas")
-  /// Running total of successful payments; supports partial payment.
+  /// Running total of successful payments, added to when each one settles. Can exceed
+  /// amountPesewas if a customer pays twice.
   amountPaidPesewas Int           @default(0) @map("amount_paid_pesewas")
   currency          String        @default("GHS") @db.Char(3)
+  /// When the invoice was sent; always set once it is OPEN.
   issuedAt          DateTime?     @map("issued_at")
   /// A calendar date with no time zone.
   dueDate           DateTime?     @map("due_date") @db.Date
+  /// When it was settled in full; set exactly while the status is PAID.
   paidAt            DateTime?     @map("paid_at")
   createdAt         DateTime      @default(now()) @map("created_at")
   updatedAt         DateTime      @updatedAt @map("updated_at")
