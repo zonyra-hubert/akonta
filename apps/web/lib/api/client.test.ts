@@ -80,6 +80,36 @@ describe("createApiClient", () => {
     await expect(api.initializePayment({ amountPesewas: 500, email: "a@b.co" })).resolves.toEqual(payment);
   });
 
+  it("creates a customer", async () => {
+    const customer = { id: "cus_1", name: "Esi", email: null, phone: "0241234567" };
+    const { api, fetchImpl } = clientAnswering(() => jsonResponse(201, { customer }));
+    await expect(api.createCustomer({ name: "Esi", phone: "0241234567" })).resolves.toEqual(customer);
+    expect(fetchImpl.mock.calls[0]![0]).toBe("http://api.test/v1/customers");
+  });
+
+  it("issues an invoice and keeps only what pages need", async () => {
+    const invoice = { id: "inv_1", number: "INV-0001", status: "open", amountPesewas: 500 };
+    const { api, fetchImpl } = clientAnswering(() => jsonResponse(201, { invoice: { ...invoice, dueDate: null } }));
+    const input = { customerId: "cus_1", amountPesewas: 500, dueDate: "2026-12-31" };
+    await expect(api.createInvoice(input)).resolves.toEqual(invoice);
+    expect(JSON.parse(fetchImpl.mock.calls[0]![1]!.body as string)).toEqual(input);
+  });
+
+  it("asks for a payment link, escaping the invoice id", async () => {
+    const paymentLink = {
+      paymentId: "pay_1",
+      reference: "akt-1",
+      amountPesewas: 500,
+      payerEmail: "esi@example.com",
+      checkoutUrl: "https://checkout.paystack.com/abc",
+    };
+    const { api, fetchImpl } = clientAnswering(() => jsonResponse(200, { paymentLink }));
+    await expect(api.createPaymentLink("inv/../1")).resolves.toEqual(paymentLink);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe("http://api.test/v1/invoices/inv%2F..%2F1/payment-link");
+    expect(init?.body).toBe("{}");
+  });
+
   it("surfaces the API's error code, message and field errors", async () => {
     const { api } = clientAnswering(() =>
       jsonResponse(400, {

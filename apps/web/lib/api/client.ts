@@ -54,6 +54,44 @@ export const initializedPaymentSchema = z.object({
 
 export type InitializedPayment = z.infer<typeof initializedPaymentSchema>;
 
+export const customerSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+});
+
+export type ApiCustomer = z.infer<typeof customerSchema>;
+
+/** What the API says about an invoice it just issued; pages read the full record themselves. */
+export const issuedInvoiceSchema = z.object({
+  id: z.string(),
+  /** e.g. "INV-0001". */
+  number: z.string(),
+  status: z.literal("open"),
+  amountPesewas: z.number().int(),
+});
+
+export type IssuedInvoice = z.infer<typeof issuedInvoiceSchema>;
+
+export const paymentLinkSchema = z.object({
+  paymentId: z.string(),
+  reference: z.string(),
+  amountPesewas: z.number().int(),
+  payerEmail: z.string(),
+  checkoutUrl: z.url(),
+});
+
+export type PaymentLink = z.infer<typeof paymentLinkSchema>;
+
+export interface CreateInvoiceRequest {
+  readonly customerId: string;
+  readonly amountPesewas: number;
+  readonly description?: string;
+  /** YYYY-MM-DD. */
+  readonly dueDate?: string;
+}
+
 export interface ApiClientOptions {
   /** API origin, e.g. http://localhost:4000. */
   readonly baseUrl: string;
@@ -70,6 +108,10 @@ export interface UserApi {
   connectPaystack(input: { secretKey: string; publicKey?: string }): Promise<PaystackConnection>;
   disconnectPaystack(): Promise<void>;
   initializePayment(input: { amountPesewas: number; email: string }): Promise<InitializedPayment>;
+  createCustomer(input: { name: string; email?: string; phone?: string }): Promise<ApiCustomer>;
+  createInvoice(input: CreateInvoiceRequest): Promise<IssuedInvoice>;
+  /** The invoice's one unpaid link, created on first use. `email` is for customers without one. */
+  createPaymentLink(invoiceId: string, input?: { email?: string }): Promise<PaymentLink>;
 }
 
 export interface ApiClient {
@@ -126,6 +168,19 @@ export function createApiClient({
         async initializePayment(input) {
           const payload = await send(userId, "POST", "/v1/payments/initialize", input);
           return parse(z.object({ payment: initializedPaymentSchema }), payload).payment;
+        },
+        async createCustomer(input) {
+          const payload = await send(userId, "POST", "/v1/customers", input);
+          return parse(z.object({ customer: customerSchema }), payload).customer;
+        },
+        async createInvoice(input) {
+          const payload = await send(userId, "POST", "/v1/invoices", input);
+          return parse(z.object({ invoice: issuedInvoiceSchema }), payload).invoice;
+        },
+        async createPaymentLink(invoiceId, input = {}) {
+          const path = `/v1/invoices/${encodeURIComponent(invoiceId)}/payment-link`;
+          const payload = await send(userId, "POST", path, input);
+          return parse(z.object({ paymentLink: paymentLinkSchema }), payload).paymentLink;
         },
       };
     },
