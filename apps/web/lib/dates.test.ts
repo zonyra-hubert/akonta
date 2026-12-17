@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatDateTime, formatRecent } from "./dates";
+import { formatCalendarDate, formatDateTime, formatRecent, isoDay } from "./dates";
 
 const NOW = new Date("2026-12-16T14:00:00.000Z");
 
@@ -35,5 +35,17 @@ describe("formatRecent", () => {
   it("calls 31 December yesterday on New Year's Day", () => {
     const newYear = new Date("2027-01-01T08:00:00.000Z");
     expect(formatRecent(new Date("2026-12-31T20:00:00.000Z"), newYear)).toBe("Yesterday, 20:00");
+  });
+});
+
+describe("calendar dates", () => {
+  it("reads today's date in Ghana", () => {
+    expect(isoDay(new Date("2026-12-31T23:59:59.999Z"))).toBe("2026-12-31");
+    expect(isoDay(new Date("2027-01-01T00:00:00.000Z"))).toBe("2027-01-01");
+  });
+
+  it("formats a day without moving it", () => {
+    expect(formatCalendarDate("2026-12-31")).toBe("31 Dec 2026");
+    expect(formatCalendarDate("2027-01-01")).toBe("1 Jan 2027");
   });
 });

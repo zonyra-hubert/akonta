@@ -8,6 +8,7 @@ const LOCALE = "en-GB";
 const timeFormat = new Intl.DateTimeFormat(LOCALE, { timeZone: TIME_ZONE, timeStyle: "short" });
 const dayFormat = new Intl.DateTimeFormat(LOCALE, { timeZone: TIME_ZONE, day: "numeric", month: "short" });
 const dateFormat = new Intl.DateTimeFormat(LOCALE, { timeZone: TIME_ZONE, dateStyle: "medium" });
+const calendarDateFormat = new Intl.DateTimeFormat(LOCALE, { timeZone: "UTC", dateStyle: "medium" });
 /** Sortable calendar date ("2026-12-16"), for comparing days and years. */
 const isoDayFormat = new Intl.DateTimeFormat("en-CA", {
   timeZone: TIME_ZONE,
@@ -21,6 +22,19 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** e.g. "16 Dec 2026, 14:05". */
 export function formatDateTime(instant: Date): string {
   return `${dateFormat.format(instant)}, ${timeFormat.format(instant)}`;
+}
+
+/** Today's calendar date in Ghana at `now`, as "2026-12-16". */
+export function isoDay(now: Date): string {
+  return isoDayFormat.format(now);
+}
+
+/**
+ * Formats a calendar date ("2026-12-31" becomes "31 Dec 2026"). It is a day, not a moment, so it
+ * reads the same everywhere and must not go through a time zone conversion.
+ */
+export function formatCalendarDate(date: string): string {
+  return calendarDateFormat.format(new Date(`${date}T00:00:00.000Z`));
 }
 
 /**
