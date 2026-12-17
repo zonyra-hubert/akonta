@@ -3,6 +3,7 @@ import type { Express } from "express";
 import { createApp } from "../app.js";
 import { createInitializePayment } from "../payments/initialize-payment.js";
 import { InMemoryPaymentStore } from "../payments/payment-store.js";
+import { createStartCheckout } from "../payments/start-checkout.js";
 import { createPaystackConnections } from "../paystack/connection-service.js";
 import { InMemoryPaystackEventQueue } from "../posting/queue.js";
 import { InMemoryConnectionStore } from "../paystack/connection-store.js";
@@ -26,8 +27,9 @@ export function createTestApi() {
   });
 
   const payments = new InMemoryPaymentStore();
+  const startCheckout = createStartCheckout({ connections });
   const initializePayment = createInitializePayment({
-    connections,
+    startCheckout,
     payments,
     callbackUrl: "http://localhost:3000/dashboard",
   });

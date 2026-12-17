@@ -4,6 +4,7 @@ import { PrismaUserLookup } from "./auth/prisma-user-lookup.js";
 import { loadConfig } from "./config.js";
 import { createInitializePayment } from "./payments/initialize-payment.js";
 import { PrismaPaymentStore } from "./payments/payment-store.js";
+import { createStartCheckout } from "./payments/start-checkout.js";
 import { createPaystackConnections } from "./paystack/connection-service.js";
 import { PrismaConnectionStore } from "./paystack/connection-store.js";
 import { createPaystackEventQueue, redisConnection } from "./posting/queue.js";
@@ -16,6 +17,7 @@ const paystack = createPaystackConnections({
   store: new PrismaConnectionStore(db),
   encryptionKey: config.paystackKeyEncryptionKey,
 });
+const startCheckout = createStartCheckout({ connections: paystack });
 // Stored webhook events go here; the worker process (src/worker.ts) posts them to the ledger.
 const eventQueue = createPaystackEventQueue({ connection: redisConnection(config.redisUrl) });
 
@@ -27,7 +29,7 @@ const app = createApp({
     publicUrl: config.publicUrl,
     paystack,
     initializePayment: createInitializePayment({
-      connections: paystack,
+      startCheckout,
       payments: new PrismaPaymentStore(db),
       callbackUrl: config.paystackCallbackUrl,
     }),

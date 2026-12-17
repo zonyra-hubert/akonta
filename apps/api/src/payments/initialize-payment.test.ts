@@ -12,6 +12,7 @@ import { InMemoryConnectionStore } from "../paystack/connection-store.js";
 import { FakePaystack, TEST_SECRET_KEY } from "../testing/paystack.js";
 import { createInitializePayment, type InitializePayment } from "./initialize-payment.js";
 import { InMemoryPaymentStore } from "./payment-store.js";
+import { createStartCheckout } from "./start-checkout.js";
 
 const CALLBACK = "http://localhost:3000/dashboard";
 
@@ -33,10 +34,12 @@ beforeEach(async () => {
   payments = new InMemoryPaymentStore();
   counter = 0;
   initializePayment = createInitializePayment({
-    connections,
+    startCheckout: createStartCheckout({
+      connections,
+      generateReference: () => `akt-test-${String(++counter).padStart(4, "0")}`,
+    }),
     payments,
     callbackUrl: CALLBACK,
-    generateReference: () => `akt-test-${String(++counter).padStart(4, "0")}`,
   });
 });
 

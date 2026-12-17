@@ -1,8 +1,7 @@
 import { MAX_TRANSACTION_PESEWAS } from "@akonta/paystack";
 import { z } from "zod";
-import type { PaystackConnections } from "../paystack/connection-service.js";
 import type { PaymentStore } from "./payment-store.js";
-import { generatePaymentReference } from "./reference.js";
+import type { StartCheckout } from "./start-checkout.js";
 
 /** A floor that keeps out zero and token charges; Paystack applies its own minimum too. */
 export const MIN_PAYMENT_PESEWAS = 10;
@@ -33,12 +32,10 @@ export interface InitializedPayment {
 }
 
 export interface InitializePaymentOptions {
-  readonly connections: PaystackConnections;
+  readonly startCheckout: StartCheckout;
   readonly payments: PaymentStore;
   /** Where Paystack sends the payer after checkout (it appends `?reference=…`). */
   readonly callbackUrl: string;
-  /** Injected for deterministic tests. */
-  readonly generateReference?: () => string;
 }
 
 export type InitializePayment = (
@@ -52,32 +49,20 @@ export type InitializePayment = (
  * Order matters: Paystack is called first and the row is written only once a checkout
  * exists. A Paystack failure therefore leaves no half-made payment behind, and a payer can
  * never complete a checkout whose reference we have not stored, because they only see the
- * URL after the insert succeeds. Settlement is not decided here: the webhook (day 6) moves
- * the payment to SUCCESS or FAILED, and only then is anything posted to the ledger.
+ * URL after the insert succeeds. Settlement is not decided here: the webhook moves the
+ * payment to SUCCESS, and only then is anything posted to the ledger.
  *
  * @throws ZodError for invalid input (routes validate first, so this is a backstop).
  * @throws PaystackConnectionError NOT_CONNECTED, or PaystackError from Paystack.
  */
 export function createInitializePayment({
-  connections,
+  startCheckout,
   payments,
   callbackUrl,
-  generateReference = generatePaymentReference,
 }: InitializePaymentOptions): InitializePayment {
   return async (businessId, input) => {
     const { amountPesewas, email } = initializePaymentSchema.parse(input);
-    const client = await connections.clientFor(businessId);
-    const reference = generateReference();
-
-    const checkout = await client.initializeTransaction({
-      email,
-      amountPesewas,
-      reference,
-      currency: "GHS",
-      callbackUrl,
-      // Echoed back on the webhook so it can find the business without trusting the payer.
-      metadata: { akonta_business_id: businessId },
-    });
+    const checkout = await startCheckout({ businessId, amountPesewas, email, callbackUrl });
 
     const payment = await payments.createPending({
       businessId,
@@ -85,7 +70,7 @@ export function createInitializePayment({
       amountPesewas,
       currency: "GHS",
       payerEmail: email,
-      checkoutUrl: checkout.authorizationUrl,
+      checkoutUrl: checkout.checkoutUrl,
     });
 
     return {
@@ -94,7 +79,7 @@ export function createInitializePayment({
       status: "pending",
       amountPesewas: payment.amountPesewas,
       currency: "GHS",
-      checkoutUrl: checkout.authorizationUrl,
+      checkoutUrl: checkout.checkoutUrl,
       accessCode: checkout.accessCode,
     };
   };
