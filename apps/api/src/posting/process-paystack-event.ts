@@ -40,7 +40,8 @@ export interface ProcessPaystackEventOptions {
  *
  * 1. Post the journal entry under the payment's idempotency key. A re-run gets the same entry
  *    back instead of a second one.
- * 2. Mark the payment SUCCESS, link the entry and mark the event PROCESSED, in one transaction.
+ * 2. Mark the payment SUCCESS, link the entry, credit the payment's invoice (if it has one) and
+ *    mark the event PROCESSED, in one transaction.
  *    If the process dies between 1 and 2, the next run replays 1 and finishes 2.
  *
  * Failures come in two kinds. Problems with the event itself (bad amounts, a charge that does

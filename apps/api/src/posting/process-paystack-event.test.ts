@@ -1,4 +1,4 @@
-import { EntrySide, JournalSource, PaymentStatus, PaystackEventStatus } from "@akonta/db";
+import { EntrySide, InvoiceStatus, JournalSource, PaymentStatus, PaystackEventStatus } from "@akonta/db";
 import type { LedgerService } from "@akonta/ledger";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { inMemoryLedger } from "../testing/ledger.js";
@@ -128,6 +128,82 @@ describe("processPaystackEvent: booking a charge", () => {
 
     expect(second).toMatchObject({ kind: "posted", entryCreated: false });
     expect(ledger.repository.entries).toHaveLength(1);
+  });
+});
+
+describe("processPaystackEvent: payments for an invoice", () => {
+  const paidAt = new Date("2026-12-11T10:15:22.000Z");
+
+  it("marks the invoice PAID, at the time the customer paid", async () => {
+    store.addInvoice({ id: "inv_1", amountPesewas: 2_500 });
+    startedPayment({ invoiceId: "inv_1" });
+    storeCharge();
+
+    await process("evt_1");
+
+    expect(store.invoices[0]).toEqual({
+      id: "inv_1",
+      status: InvoiceStatus.PAID,
+      amountPesewas: 2_500,
+      amountPaidPesewas: 2_500,
+      paidAt,
+    });
+  });
+
+  it("books invoice revenue once, when the money arrives", async () => {
+    store.addInvoice({ id: "inv_1", amountPesewas: 2_500 });
+    startedPayment({ invoiceId: "inv_1" });
+    storeCharge();
+    await process("evt_1");
+
+    const revenue = ledger.repository.entries.flatMap((entry) => entry.lines.filter((line) => line.accountCode === "4000"));
+    expect(revenue.map((line) => line.amountPesewas)).toEqual([2_500]);
+  });
+
+  it("keeps an invoice OPEN until it is covered", async () => {
+    store.addInvoice({ id: "inv_1", amountPesewas: 6_000 });
+    startedPayment({ invoiceId: "inv_1" });
+    storeCharge();
+    await process("evt_1");
+    expect(store.invoices[0]).toMatchObject({ status: InvoiceStatus.OPEN, amountPaidPesewas: 2_500, paidAt: null });
+  });
+
+  it("credits the invoice once, however many events confirm the payment", async () => {
+    store.addInvoice({ id: "inv_1", amountPesewas: 6_000 });
+    startedPayment({ invoiceId: "inv_1" });
+    storeCharge({}, "evt_1");
+    storeCharge({}, "evt_2");
+    await process("evt_1");
+    await process("evt_2");
+    expect(store.invoices[0]?.amountPaidPesewas).toBe(2_500);
+  });
+
+  it("credits the invoice when a retry finishes a job that crashed after posting", async () => {
+    store.addInvoice({ id: "inv_1", amountPesewas: 2_500 });
+    startedPayment({ invoiceId: "inv_1" });
+    storeCharge();
+    vi.spyOn(store, "settlePayment").mockRejectedValueOnce(new Error("connection reset"));
+
+    await expect(process("evt_1")).rejects.toThrow("connection reset");
+    expect(store.invoices[0]?.status).toBe(InvoiceStatus.OPEN);
+    await process("evt_1");
+    expect(store.invoices[0]).toMatchObject({ status: InvoiceStatus.PAID, amountPaidPesewas: 2_500 });
+  });
+
+  it("records money for a VOID invoice without reopening or paying it", async () => {
+    store.addInvoice({ id: "inv_1", amountPesewas: 2_500, status: InvoiceStatus.VOID });
+    startedPayment({ invoiceId: "inv_1" });
+    storeCharge();
+    expect((await process("evt_1")).kind).toBe("posted");
+    expect(store.invoices[0]).toMatchObject({ status: InvoiceStatus.VOID, amountPaidPesewas: 2_500, paidAt: null });
+  });
+
+  it("leaves the invoice alone when the charge is refused", async () => {
+    store.addInvoice({ id: "inv_1", amountPesewas: 9_900 });
+    startedPayment({ invoiceId: "inv_1", amountPesewas: 9_900 });
+    storeCharge();
+    expect((await process("evt_1")).kind).toBe("failed");
+    expect(store.invoices[0]).toMatchObject({ status: InvoiceStatus.OPEN, amountPaidPesewas: 0 });
   });
 });
 
