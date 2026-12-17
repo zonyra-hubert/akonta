@@ -1,6 +1,11 @@
 import { randomBytes } from "node:crypto";
 import type { Express } from "express";
 import { createApp } from "../app.js";
+import { createCreateCustomer } from "../customers/create-customer.js";
+import { InMemoryCustomerStore } from "../customers/customer-store.js";
+import { createCreateInvoice } from "../invoices/create-invoice.js";
+import { InMemoryInvoiceStore } from "../invoices/invoice-store.js";
+import { createCreatePaymentLink } from "../invoices/payment-link.js";
 import { createInitializePayment } from "../payments/initialize-payment.js";
 import { InMemoryPaymentStore } from "../payments/payment-store.js";
 import { createStartCheckout } from "../payments/start-checkout.js";
@@ -34,6 +39,9 @@ export function createTestApi() {
     callbackUrl: "http://localhost:3000/dashboard",
   });
 
+  const customers = new InMemoryCustomerStore();
+  const invoices = new InMemoryInvoiceStore(customers);
+
   const events = new InMemoryPaystackEventStore();
   const queue = new InMemoryPaystackEventQueue();
 
@@ -44,10 +52,17 @@ export function createTestApi() {
       users: fakeUsers({ owner: "biz_1", rival: "biz_2", newcomer: null }),
       paystack: connections,
       initializePayment,
+      createCustomer: createCreateCustomer({ customers }),
+      createInvoice: createCreateInvoice({ invoices }),
+      createPaymentLink: createCreatePaymentLink({
+        invoices,
+        startCheckout,
+        callbackUrl: "http://localhost:3000/payment-complete",
+      }),
       publicUrl: "https://api.akonta.test",
     },
     webhooks: { receivePaystackWebhook: createReceivePaystackWebhook({ connections, events, queue }) },
   });
 
-  return { app, connectionStore, connections, events, paystack, payments, queue };
+  return { app, connectionStore, connections, customers, events, invoices, paystack, payments, queue };
 }

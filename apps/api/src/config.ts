@@ -44,6 +44,11 @@ export interface ApiConfig {
   /** Paystack sends payers here after checkout, adding `?reference=…`. */
   readonly paystackCallbackUrl: string;
   /**
+   * Paystack sends customers here after they pay an invoice. A public page: unlike
+   * `paystackCallbackUrl`, which the owner returns to, the visitor has no account.
+   */
+  readonly invoiceCallbackUrl: string;
+  /**
    * Where the outside world reaches this API, without a trailing slash. Paystack must be able
    * to reach it, so in development it is usually a tunnel (ngrok, cloudflared).
    */
@@ -74,6 +79,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     serviceTokenKey: deriveServiceTokenKey(AUTH_SECRET),
     paystackKeyEncryptionKey: PAYSTACK_KEY_ENCRYPTION_KEY,
     paystackCallbackUrl: PAYSTACK_CALLBACK_URL ?? `${webOrigin}/dashboard`,
+    invoiceCallbackUrl: `${webOrigin}/payment-complete`,
     publicUrl: (API_PUBLIC_URL ?? `http://localhost:${PORT}`).replace(/\/+$/, ""),
     redisUrl: REDIS_URL,
   };

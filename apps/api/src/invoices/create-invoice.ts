@@ -22,10 +22,7 @@ export const createInvoiceSchema = z.object({
     .nullish()
     .transform((value) => value || null),
   /** A calendar date (YYYY-MM-DD). A timestamp is refused: its day depends on the time zone. */
-  dueDate: z.iso
-    .date("Enter a date like 2026-12-31.")
-    .nullish()
-    .transform((value) => (value ? new Date(`${value}T00:00:00.000Z`) : null)),
+  dueDate: z.iso.date("Enter a date like 2026-12-31.").nullish(),
 });
 
 export type CreateInvoiceInput = z.input<typeof createInvoiceSchema>;
@@ -50,8 +47,14 @@ export interface CreateInvoiceOptions {
  */
 export function createCreateInvoice({ invoices, now = () => new Date() }: CreateInvoiceOptions): CreateInvoice {
   return async (businessId, input) => {
-    const parsed = createInvoiceSchema.parse(input);
-    const invoice = await invoices.create({ ...parsed, businessId, currency: "GHS", issuedAt: now() });
+    const { dueDate, ...details } = createInvoiceSchema.parse(input);
+    const invoice = await invoices.create({
+      ...details,
+      businessId,
+      currency: "GHS",
+      dueDate: dueDate ? new Date(`${dueDate}T00:00:00.000Z`) : null,
+      issuedAt: now(),
+    });
     if (!invoice) throw new InvoiceError("CUSTOMER_NOT_FOUND", "That customer does not exist.");
     return invoice;
   };

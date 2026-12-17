@@ -1,17 +1,21 @@
 import { Router } from "express";
 import { requireBusiness, requireUser, type UserLookup } from "../auth/authenticate.js";
+import type { CreateCustomer } from "../customers/create-customer.js";
 import type { InitializePayment } from "../payments/initialize-payment.js";
 import type { PaystackConnections } from "../paystack/connection-service.js";
+import { createCustomersRouter } from "./customers.js";
+import { createInvoicesRouter, type InvoiceRouteDependencies } from "./invoices.js";
 import { createPaymentsRouter } from "./payments.js";
 import { createPaystackConnectionRouter } from "./paystack-connection.js";
 
 /** Everything the authenticated /v1 API needs. Injected so tests can use fakes. */
-export interface V1Dependencies {
+export interface V1Dependencies extends InvoiceRouteDependencies {
   /** HMAC key for verifying service tokens from the web app. */
   readonly serviceTokenKey: Uint8Array;
   readonly users: UserLookup;
   readonly paystack: PaystackConnections;
   readonly initializePayment: InitializePayment;
+  readonly createCustomer: CreateCustomer;
   /** The API's public origin, for the webhook URL shown with a connection. */
   readonly publicUrl: string;
 }
@@ -28,6 +32,8 @@ export function createV1Router(deps: V1Dependencies): Router {
 
   router.use("/paystack/connection", requireBusiness, createPaystackConnectionRouter(deps.paystack, deps.publicUrl));
   router.use("/payments", requireBusiness, createPaymentsRouter(deps.initializePayment));
+  router.use("/customers", requireBusiness, createCustomersRouter(deps.createCustomer));
+  router.use("/invoices", requireBusiness, createInvoicesRouter(deps));
 
   return router;
 }

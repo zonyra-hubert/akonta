@@ -16,6 +16,7 @@ describe("loadConfig", () => {
     expect(config.serviceTokenKey).toHaveLength(32);
     expect(config.paystackKeyEncryptionKey).toHaveLength(32);
     expect(config.paystackCallbackUrl).toBe("http://localhost:3000/dashboard");
+    expect(config.invoiceCallbackUrl).toBe("http://localhost:3000/payment-complete");
     expect(config.publicUrl).toBe("http://localhost:4000");
     expect(config.redisUrl).toBe("redis://localhost:6379");
   });
@@ -42,6 +43,7 @@ describe("loadConfig", () => {
       port: 8080,
       webOrigin: "https://app.akonta.dev",
       paystackCallbackUrl: "https://app.akonta.dev/dashboard",
+      invoiceCallbackUrl: "https://app.akonta.dev/payment-complete",
     });
   });
 

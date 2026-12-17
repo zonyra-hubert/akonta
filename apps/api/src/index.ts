@@ -2,6 +2,11 @@ import { disconnectPrisma, getPrisma } from "@akonta/db";
 import { createApp } from "./app.js";
 import { PrismaUserLookup } from "./auth/prisma-user-lookup.js";
 import { loadConfig } from "./config.js";
+import { createCreateCustomer } from "./customers/create-customer.js";
+import { PrismaCustomerStore } from "./customers/customer-store.js";
+import { createCreateInvoice } from "./invoices/create-invoice.js";
+import { PrismaInvoiceStore } from "./invoices/invoice-store.js";
+import { createCreatePaymentLink } from "./invoices/payment-link.js";
 import { createInitializePayment } from "./payments/initialize-payment.js";
 import { PrismaPaymentStore } from "./payments/payment-store.js";
 import { createStartCheckout } from "./payments/start-checkout.js";
@@ -18,6 +23,7 @@ const paystack = createPaystackConnections({
   encryptionKey: config.paystackKeyEncryptionKey,
 });
 const startCheckout = createStartCheckout({ connections: paystack });
+const invoices = new PrismaInvoiceStore(db);
 // Stored webhook events go here; the worker process (src/worker.ts) posts them to the ledger.
 const eventQueue = createPaystackEventQueue({ connection: redisConnection(config.redisUrl) });
 
@@ -32,6 +38,13 @@ const app = createApp({
       startCheckout,
       payments: new PrismaPaymentStore(db),
       callbackUrl: config.paystackCallbackUrl,
+    }),
+    createCustomer: createCreateCustomer({ customers: new PrismaCustomerStore(db) }),
+    createInvoice: createCreateInvoice({ invoices }),
+    createPaymentLink: createCreatePaymentLink({
+      invoices,
+      startCheckout,
+      callbackUrl: config.invoiceCallbackUrl,
     }),
   },
   webhooks: {
