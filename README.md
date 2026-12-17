@@ -81,7 +81,7 @@ What the endpoint does with each delivery:
 | 6100 Payment processing fees | fee (omitted when 0) | |
 | 4000 Sales revenue | | amount |
 
-The payment is marked `SUCCESS` and linked to its entry, and the event becomes `PROCESSED`. Payments that did not start in Akonta (a Paystack payment page, say) are created on the way.
+The payment is marked `SUCCESS` and linked to its entry, its invoice (if it has one) is credited, and the event becomes `PROCESSED`. Payments that did not start in Akonta (a Paystack payment page, say) are created on the way.
 
 - **Exactly once in the books.** The entry is posted under the idempotency key `paystack:charge.success:<reference>`, then the payment and event are updated in one transaction. A job that runs twice, crashes halfway or races another worker gets the same entry back instead of a second one.
 - **Wrong numbers are parked, not booked.** A charge whose amount or currency differs from the payment Akonta started, a non-GHS charge, a fee that swallows the payment or a body that does not parse is marked `FAILED` with a `failure_reason` straight away; retrying would not fix it. Other event types are marked `IGNORED`.
@@ -105,6 +105,17 @@ curl -X POST "http://localhost:4000/webhooks/paystack/<businessId>" \
 - **Comparisons are like for like.** At 2pm, today is compared with yesterday up to 2pm, and likewise for the week (from Monday) and the month. Days are Ghana days (GMT, no daylight saving) wherever the server runs.
 - **Sections load independently.** Each is a Server Component that queries Postgres directly and streams in when it is ready.
 
+### Customers and invoices
+
+Add customers at `/dashboard/customers`, then bill them from `/dashboard/invoices`. An invoice's page creates its Paystack payment link, ready to copy into WhatsApp or an email, and the invoice turns `Paid` by itself when the webhook confirms the money (so the webhook URL must be set up and `pnpm dev:worker` running).
+
+- **Numbers are gapless.** `INV-0001`, `INV-0002`… are taken in the transaction that stores the invoice, so concurrent invoices queue for the next number and a failed one gives its number back.
+- **One unpaid link per invoice.** Asking again returns the same Paystack checkout. If two requests race, both may open one, but only the first stored is ever shown, so a customer cannot be sent two links and pay twice.
+- **Credited exactly once.** The worker adds a payment to its invoice in the same transaction that moves the payment to `SUCCESS`, and only on that first move. Retries and duplicate events change nothing.
+- **Cash basis.** Issuing an invoice posts nothing to the ledger; revenue is booked when the customer pays. An unpaid invoice is money to chase, not income, and booking both would count the sale twice.
+- **Overdue is computed**, not stored: an unpaid invoice is overdue from the day after its due date, in Ghana time.
+- Paystack needs an email for every payer. If a customer has none on file, the invoice page asks for one. After paying, customers land on the public `/payment-complete` page on `WEB_ORIGIN`.
+
 The web app never sends a session cookie or key to the API from the browser. Its server mints a one-minute token for the signed-in user (see [packages/service-auth](./packages/service-auth/src/service-token.ts)), and the API exposes:
 
 | Method | Path | What it does |
@@ -113,6 +124,9 @@ The web app never sends a session cookie or key to the API from the browser. Its
 | `PUT` | `/v1/paystack/connection` | Verify `{ secretKey, publicKey? }` with Paystack and store it sealed |
 | `DELETE` | `/v1/paystack/connection` | Forget the keys |
 | `POST` | `/v1/payments/initialize` | Start a checkout for `{ amountPesewas, email }`; returns `201 { payment }` with the checkout URL |
+| `POST` | `/v1/customers` | Add a customer `{ name, email?, phone? }`; returns `201 { customer }` |
+| `POST` | `/v1/invoices` | Issue an invoice `{ customerId, amountPesewas, description?, dueDate? }`; returns `201 { invoice }` |
+| `POST` | `/v1/invoices/:invoiceId/payment-link` | The invoice's one unpaid Paystack link, created on first use; `{ email? }` overrides the customer's |
 
 `POST /webhooks/paystack/:businessId` sits outside `/v1`: Paystack calls it, so it is authenticated by signature rather than a service token.
 
@@ -126,7 +140,7 @@ Database commands (`db:generate`, `db:migrate`, `db:deploy`, `db:studio`) and th
 pnpm test                 # unit tests (Vitest) across the workspace
 ```
 
-Database integration tests (ledger posting, sign-up and onboarding, the dashboard, Paystack connections, payments, webhook events and payment posting) are skipped unless `TEST_DATABASE_URL` points at a throwaway Postgres database, whose schema they wipe and rebuild on every run. See [packages/ledger](./packages/ledger/README.md).
+Database integration tests (ledger posting, sign-up and onboarding, the dashboard, Paystack connections, payments, customers and invoices, webhook events and payment posting) are skipped unless `TEST_DATABASE_URL` points at a throwaway Postgres database, whose schema they wipe and rebuild on every run. See [packages/ledger](./packages/ledger/README.md).
 
 Set `TEST_REDIS_URL` as well to run the end-to-end test that sends a signed webhook over HTTP, through a real BullMQ queue and worker, into the ledger:
 
