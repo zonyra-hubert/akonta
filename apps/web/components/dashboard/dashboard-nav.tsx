@@ -3,6 +3,7 @@ import { ROUTES } from "@/lib/auth/routes";
 
 const TABS = [
   { id: "home", label: "Home", href: ROUTES.dashboard },
+  { id: "invoices", label: "Invoices", href: ROUTES.invoices },
   { id: "customers", label: "Customers", href: ROUTES.customers },
 ] as const;
 

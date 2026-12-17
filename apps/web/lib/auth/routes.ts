@@ -10,7 +10,15 @@ export const ROUTES = {
   onboarding: "/onboarding",
   dashboard: "/dashboard",
   customers: "/dashboard/customers",
+  invoices: "/dashboard/invoices",
+  newInvoice: "/dashboard/invoices/new",
+  /** Public: where customers land after paying an invoice. Must match the API's config. */
+  paymentComplete: "/payment-complete",
 } as const;
+
+export function invoicePath(invoiceId: string): string {
+  return `${ROUTES.invoices}/${encodeURIComponent(invoiceId)}`;
+}
 
 /** Pages (and everything below them) that require a signed-in user. */
 const PROTECTED_PREFIXES: readonly string[] = [ROUTES.dashboard, ROUTES.onboarding];

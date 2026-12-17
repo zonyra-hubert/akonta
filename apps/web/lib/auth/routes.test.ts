@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ROUTES, decideRouteAccess, homePathFor, isProtectedPath, safeCallbackUrl } from "./routes";
+import { ROUTES, decideRouteAccess, homePathFor, invoicePath, isProtectedPath, safeCallbackUrl } from "./routes";
 
 describe("isProtectedPath", () => {
-  it.each(["/dashboard", "/dashboard/payments", "/onboarding", "/onboarding/step-2"])("protects %s", (path) => {
+  it.each(["/dashboard", "/dashboard/payments", ROUTES.customers, ROUTES.newInvoice, invoicePath("inv_1"), "/onboarding", "/onboarding/step-2"])("protects %s", (path) => {
     expect(isProtectedPath(path)).toBe(true);
   });
 
-  it.each(["/", "/sign-in", "/sign-up", "/dashboards", "/onboarding-guide", "/api/auth/session"])(
+  it.each(["/", "/sign-in", "/sign-up", "/payment-complete", "/dashboards", "/onboarding-guide", "/api/auth/session"])(
     "leaves %s public",
     (path) => {
       expect(isProtectedPath(path)).toBe(false);
