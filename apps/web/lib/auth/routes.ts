@@ -9,6 +9,7 @@ export const ROUTES = {
   signUp: "/sign-up",
   onboarding: "/onboarding",
   dashboard: "/dashboard",
+  customers: "/dashboard/customers",
 } as const;
 
 /** Pages (and everything below them) that require a signed-in user. */

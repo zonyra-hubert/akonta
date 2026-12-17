@@ -1,14 +1,12 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
 import { Suspense } from "react";
-import { SignOutButton } from "@/components/auth/sign-out-button";
 import { DashboardSection, LoadingNote } from "@/components/dashboard/dashboard-section";
+import { DashboardShell } from "@/components/dashboard/dashboard-shell";
 import { RecentPaymentsSection } from "@/components/dashboard/recent-payments-section";
 import { RevenueSection } from "@/components/dashboard/revenue-section";
 import { PaystackSection } from "@/components/paystack/paystack-section";
 import { getBusinessSummary } from "@/lib/business/summary";
-import { homePathFor } from "@/lib/auth/routes";
-import { requireUser } from "@/lib/auth/session";
+import { requireBusinessUser } from "@/lib/auth/session";
 
 export const metadata: Metadata = { title: "Dashboard · Akonta" };
 
@@ -18,9 +16,7 @@ interface DashboardProps {
 }
 
 export default async function DashboardPage({ searchParams }: DashboardProps) {
-  const user = await requireUser();
-  if (!user.businessId) redirect(homePathFor(user));
-
+  const user = await requireBusinessUser();
   const [business, { reference }] = await Promise.all([getBusinessSummary(user.businessId), searchParams]);
   // The user row points at a business that is gone; onboarding cannot fix that, so fail loudly.
   if (!business) throw new Error(`Business ${user.businessId} for user ${user.id} was not found.`);
@@ -30,15 +26,7 @@ export default async function DashboardPage({ searchParams }: DashboardProps) {
   const now = new Date();
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-3xl flex-col gap-10 px-6 py-10">
-      <header className="flex items-center justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium uppercase tracking-wide text-emerald-700">Akonta</p>
-          <h1 className="text-2xl font-semibold">{business.name}</h1>
-        </div>
-        <SignOutButton />
-      </header>
-
+    <DashboardShell title={business.name} current="home">
       {returnedReference && (
         <p role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           Back from Paystack (reference <span className="font-mono">{returnedReference}</span>). The payment is
@@ -59,6 +47,6 @@ export default async function DashboardPage({ searchParams }: DashboardProps) {
       </Suspense>
 
       <p className="text-sm text-stone-500">Signed in as {user.email}</p>
-    </main>
+    </DashboardShell>
   );
 }

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
-import { ROUTES } from "./routes";
+import { homePathFor, ROUTES } from "./routes";
 import { getUserStore } from "./user-store";
 import type { AppUser } from "./users";
 
@@ -22,4 +22,18 @@ export async function requireUser(): Promise<AppUser> {
   const user = await getCurrentUser();
   if (!user) redirect(ROUTES.signIn);
   return user;
+}
+
+/** A signed-in user who has finished onboarding. */
+export type BusinessUser = AppUser & { readonly businessId: string };
+
+/**
+ * Like {@link requireUser}, but also sends users without a business to onboarding. Use it in
+ * every page and action that reads or changes a business's data.
+ */
+export async function requireBusinessUser(): Promise<BusinessUser> {
+  const user = await requireUser();
+  const { businessId } = user;
+  if (!businessId) redirect(homePathFor(user));
+  return { ...user, businessId };
 }
