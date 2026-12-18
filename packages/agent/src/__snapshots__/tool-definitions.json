@@ -1,0 +1,141 @@
+[
+  {
+    "name": "get_revenue",
+    "description": "Net revenue the business earned in a period, read from its double-entry ledger: sales less refunds and corrections, so it can be negative. Paystack sales count at their full amount (Paystack's fees are an expense, not a reduction in revenue). Pending or failed payments are not revenue. Returns the exact days covered. Call it once per period; to compare two periods, call it twice.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "period": {
+          "type": "string",
+          "enum": [
+            "today",
+            "yesterday",
+            "this_week",
+            "last_week",
+            "this_month",
+            "last_month",
+            "this_year",
+            "last_7_days",
+            "last_30_days",
+            "custom"
+          ],
+          "description": "Which stretch of time, in Ghana time. Weeks start on Monday. this_week, this_month and this_year run up to now; last_week and last_month are the whole previous one; last_7_days and last_30_days include today. Use custom with from (and optionally to) for any other dates."
+        },
+        "from": {
+          "description": "First day, YYYY-MM-DD. Only with period=custom, where it is required.",
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "to": {
+          "description": "Last day, YYYY-MM-DD, included. Only with period=custom; defaults to today.",
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
+      },
+      "required": [
+        "period"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_unpaid_invoices",
+    "description": "Invoices the business has sent that customers have not fully paid, soonest due first (those without a due date last). Each shows the amount, what has been paid, what is still due, and how many days overdue it is. total_count and total_due cover every matching invoice, even ones beyond the limit, so use them for 'how much am I owed' questions. Drafts, voided and fully paid invoices are never included.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "customer": {
+          "description": "Only this customer's invoices: part of their name or email, any case.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "overdue_only": {
+          "default": false,
+          "description": "Only invoices whose due date has passed. Invoices without a due date are never overdue.",
+          "type": "boolean"
+        },
+        "limit": {
+          "default": 10,
+          "description": "Most invoices to list. The totals always cover every match.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "find_payment",
+    "description": "Searches the business's Paystack payments, newest first. Every filter given must match: reference (exact), payer (part of a name or email), amount_ghs (exact amount charged), status, and a period. With no filters it lists the latest payments. Each payment shows its status, amount, Paystack fee, net amount, channel, payer, the invoice it paid if any, and when it was paid. Use it to check whether a particular customer or transaction has paid; use get_revenue, not a sum of payments, for revenue.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "reference": {
+          "description": "The exact Paystack transaction reference, e.g. AKN-1A2B3C.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "payer": {
+          "description": "Part of the payer's customer name or email, any case.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "amount_ghs": {
+          "description": "The exact amount charged, in cedis, e.g. 150 or 19.99. Not the amount after fees.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 21474836.47
+        },
+        "status": {
+          "description": "success means the money arrived; pending ones were started but not finished.",
+          "type": "string",
+          "enum": [
+            "pending",
+            "success",
+            "failed",
+            "abandoned",
+            "reversed"
+          ]
+        },
+        "period": {
+          "description": "When it was paid (or started, if never paid). Which stretch of time, in Ghana time. Weeks start on Monday. this_week, this_month and this_year run up to now; last_week and last_month are the whole previous one; last_7_days and last_30_days include today. Use custom with from (and optionally to) for any other dates.",
+          "type": "string",
+          "enum": [
+            "today",
+            "yesterday",
+            "this_week",
+            "last_week",
+            "this_month",
+            "last_month",
+            "this_year",
+            "last_7_days",
+            "last_30_days",
+            "custom"
+          ]
+        },
+        "from": {
+          "description": "First day, YYYY-MM-DD. Only with period=custom, where it is required.",
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "to": {
+          "description": "Last day, YYYY-MM-DD, included. Only with period=custom; defaults to today.",
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "limit": {
+          "default": 5,
+          "description": "Most payments to return.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+]
