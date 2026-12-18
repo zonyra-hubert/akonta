@@ -1,3 +1,63 @@
 # @akonta/agent
 
 The tools the Akonta finance agent calls to answer questions about a business's books. Every tool is read-only, scoped to one business, and validated with Zod on the way in and on the way out.
+
+## Tools
+
+| Tool | Answers | Arguments |
+| --- | --- | --- |
+| `get_revenue` | "How much did I make last week?" | `period` (`today`, `yesterday`, `this_week`, `last_week`, `this_month`, `last_month`, `this_year`, `last_7_days`, `last_30_days`, `custom`), `from` / `to` with `custom` |
+| `list_unpaid_invoices` | "Who still owes me?", "What is overdue?" | `customer`, `overdue_only`, `limit` (1-25, default 10) |
+| `find_payment` | "Has Kofi paid?", "Find payment AKN-1A2B3C" | `reference`, `payer`, `amount_ghs`, `status`, `period` / `from` / `to`, `limit` (1-20, default 5) |
+
+The exact definitions the model sees are pinned in [`src/__snapshots__/tool-definitions.json`](./src/__snapshots__/tool-definitions.json).
+
+## Usage
+
+```ts
+import { getPrisma } from "@akonta/db";
+import { PrismaAgentDataSource, createToolbox } from "@akonta/agent";
+
+const toolbox = createToolbox(undefined, { onError: (error, tool) => console.error(tool, error) });
+
+// Hand these to the Claude Messages API as `tools`.
+toolbox.definitions;
+
+// Run whatever tool_use block the model sends back.
+const result = await toolbox.run("get_revenue", { period: "this_week" }, {
+  businessId: session.businessId, // from the session, never from the model
+  now: new Date(),
+  data: new PrismaAgentDataSource(getPrisma()),
+});
+// { ok: true, tool: "get_revenue", output: { period: "this_week", first_day: "2026-12-14",
+//   last_day: "2026-12-18", as_of: "...", revenue: { pesewas: 33000, formatted: "GHS 330.00" } } }
+```
+
+`run` never throws. A failure is a result the model can read:
+
+| `error.code` | When | What the model sees |
+| --- | --- | --- |
+| `UNKNOWN_TOOL` | No tool by that name | The name it asked for |
+| `INVALID_INPUT` | Arguments fail the schema, or the ledger refuses them | Each field and its problem, so it can retry |
+| `INVALID_OUTPUT` | The tool broke its own output schema (a bug) | "The books could not be read just now... do not guess" |
+| `TOOL_FAILED` | Anything else, e.g. the database is down | The same message; the real error goes to `onError` |
+
+## Design
+
+- **One schema, two jobs.** Each tool's Zod input schema validates the model's arguments and is turned into the JSON Schema the model is shown (`toClaudeTool`), so the description can never drift from the validation. Schemas are strict: an extra field, like a business id, is refused.
+- **The business comes from the server.** `ToolContext` carries the business id from the session and a fixed `now`. No tool has an argument for choosing the business, and a test fails if one ever does.
+- **The model names periods, the server does dates.** `resolvePeriod` turns `last_week` into a half-open range. Ghana keeps GMT all year, so a Ghanaian day is exactly a UTC day. Weeks start on Monday, and periods that include today stop at `now`.
+- **Money is exact in both directions.** `amount_ghs` is converted to integer pesewas with no float drift and no fractions of a pesewa. Every amount in a result is `{ pesewas, formatted }`, so the model quotes `"GHS 330.00"` instead of dividing by 100, and the output schema rejects a result whose text disagrees with its figure.
+- **Outputs are checked before the model sees them.** A tool that returns something malformed has its output withheld, so a bug cannot put a wrong number in front of the model. That matters for the day 13 guardrail, which only lets numbers through that came from a tool result.
+- **Totals cover every match.** `list_unpaid_invoices` and `find_payment` return a page plus the full count (and amount owed), so a short list never makes the agent understate what is owed.
+- **Revenue comes from the ledger.** `get_revenue` uses `@akonta/ledger`'s revenue report, the same one the dashboard uses, so the agent and the dashboard always agree.
+- **Read-only by construction.** Tools only reach the books through `AgentDataSource`, which has no write methods.
+
+## Tests
+
+```bash
+pnpm --filter @akonta/agent test
+pnpm --filter @akonta/agent test -u   # accept an intended change to the tool definitions
+```
+
+One fixture of books (`src/testing/fixture.ts`) is checked by a shared contract suite against both the in-memory data source the tool tests use and `PrismaAgentDataSource`. The fixture's second business shares a customer name and a payment reference with the first, so a query that forgets its business filter fails. The PostgreSQL run is skipped unless `TEST_DATABASE_URL` points at a throwaway database.

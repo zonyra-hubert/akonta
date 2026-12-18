@@ -24,6 +24,7 @@ apps/
 packages/
   db/         Prisma schema + client
   ledger/     double-entry ledger service (balanced, idempotent posting)
+  agent/      read-only finance tools for the agent, typed and validated with Zod
   paystack/   typed Paystack API client and webhook signature/event helpers
   service-auth/ short-lived tokens the web app uses to call the API for a user
   mcp/        paystack-mcp server
@@ -140,7 +141,7 @@ Database commands (`db:generate`, `db:migrate`, `db:deploy`, `db:studio`) and th
 pnpm test                 # unit tests (Vitest) across the workspace
 ```
 
-Database integration tests (ledger posting, sign-up and onboarding, the dashboard, Paystack connections, payments, customers and invoices, webhook events and payment posting) are skipped unless `TEST_DATABASE_URL` points at a throwaway Postgres database, whose schema they wipe and rebuild on every run. See [packages/ledger](./packages/ledger/README.md).
+Database integration tests (ledger posting, sign-up and onboarding, the dashboard, Paystack connections, payments, customers and invoices, webhook events and payment posting, the agent's tools) are skipped unless `TEST_DATABASE_URL` points at a throwaway Postgres database, whose schema they wipe and rebuild on every run. See [packages/ledger](./packages/ledger/README.md).
 
 Set `TEST_REDIS_URL` as well to run the end-to-end test that sends a signed webhook over HTTP, through a real BullMQ queue and worker, into the ledger:
 
