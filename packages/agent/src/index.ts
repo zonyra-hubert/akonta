@@ -22,3 +22,9 @@ export {
   type ToolIssue,
 } from "./errors.js";
 export { defineTool, type AgentTool, type ToolContext } from "./tool.js";
+export {
+  toClaudeTool,
+  toClaudeTools,
+  type ClaudeToolDefinition,
+  type JsonSchemaObject,
+} from "./tool-definition.js";
