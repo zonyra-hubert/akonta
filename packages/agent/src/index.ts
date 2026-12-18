@@ -12,3 +12,13 @@ export type {
   UnpaidInvoicePage,
   UnpaidInvoiceQuery,
 } from "./data-source.js";
+export {
+  InvalidToolInputError,
+  InvalidToolOutputError,
+  ToolError,
+  UnknownToolError,
+  isToolError,
+  type ToolErrorCode,
+  type ToolIssue,
+} from "./errors.js";
+export { defineTool, type AgentTool, type ToolContext } from "./tool.js";
