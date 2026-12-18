@@ -124,12 +124,13 @@ function contains(haystack: string | null, needle: string): boolean {
   return haystack !== null && haystack.toLowerCase().includes(needle.toLowerCase());
 }
 
-/** Soonest due first, invoices without a due date last, then by number. */
+/** Soonest due first, invoices without a due date last, then oldest issued, then by number. */
 function byDueDateThenNumber(a: FixtureInvoice, b: FixtureInvoice): number {
   if (a.dueDate !== b.dueDate) {
     if (a.dueDate === null) return 1;
     if (b.dueDate === null) return -1;
     return a.dueDate < b.dueDate ? -1 : 1;
   }
-  return a.number.localeCompare(b.number);
+  const issued = (a.issuedAt?.getTime() ?? 0) - (b.issuedAt?.getTime() ?? 0);
+  return issued !== 0 ? issued : a.number.localeCompare(b.number);
 }

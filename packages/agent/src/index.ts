@@ -51,3 +51,4 @@ export {
   type Toolbox,
   type ToolboxOptions,
 } from "./toolbox.js";
+export { PrismaAgentDataSource } from "./prisma-data-source.js";
