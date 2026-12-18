@@ -40,3 +40,4 @@ export {
   type ResolvedPeriod,
 } from "./periods.js";
 export { cediAmountSchema, cedisToPesewas, money, moneySchema, type Money } from "./money.js";
+export { getRevenue } from "./tools/get-revenue.js";
