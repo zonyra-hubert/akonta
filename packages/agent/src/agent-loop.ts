@@ -4,6 +4,7 @@ import {
   isToolUseBlock,
   type ConversationMessage,
   type ModelClient,
+  type ModelRequest,
   type ModelResponse,
   type ModelStopReason,
   type ModelUsage,
@@ -11,6 +12,7 @@ import {
   type ToolResultBlock,
   type ToolUseBlock,
 } from "./model.js";
+import { AgentTimeoutError, startDeadline, withTimeout, type Deadline } from "./timeouts.js";
 import type { ToolContext } from "./tool.js";
 import type { ToolResult, Toolbox } from "./toolbox.js";
 
@@ -62,25 +64,48 @@ export interface AgentRunResult {
  * The agent loop: ask the model, run whatever tools it asks for, hand the results back, and
  * repeat until it answers or runs out of steps.
  *
- * Tool failures never end the run; they go back to the model as error results so it can retry or
- * explain. Model failures (an outage, a bad key) are thrown for the caller to map.
+ * Tool failures, including a tool that takes longer than `toolTimeoutMs`, never end the run; they
+ * go back to the model as error results so it can retry or explain. Model failures (an outage, a
+ * bad key) are thrown for the caller to map.
  *
  * @throws TypeError if the conversation is empty or does not end with the owner's turn.
+ * @throws AgentTimeoutError if the run or a model call runs out of time; the request in flight is
+ *   cancelled.
+ * @throws AgentAbortedError if `signal` aborts first.
  */
 export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
   assertEndsWithUser(input.messages);
   const limits = resolveAgentLimits(input.limits);
-  const signal = input.signal ?? new AbortController().signal;
+  const deadline = startDeadline(limits.timeoutMs, input.signal);
+  try {
+    return await loop(input, limits, deadline);
+  } catch (error) {
+    // Once the run is over, its reason is the truth, whichever timer happened to fire first.
+    if (deadline.signal.aborted) throw deadline.signal.reason;
+    throw error;
+  } finally {
+    deadline.dispose();
+  }
+}
+
+async function loop(input: RunAgentInput, limits: AgentLimits, deadline: Deadline): Promise<AgentRunResult> {
   const transcript: ConversationMessage[] = [...input.messages];
   const toolCalls: AgentToolCall[] = [];
   const usage = { inputTokens: 0, outputTokens: 0 };
   let lastReply: readonly (TextBlock | ToolUseBlock)[] = [];
 
   for (let step = 1; step <= limits.maxSteps; step++) {
-    const response = await input.model.createMessage(
-      { system: input.system, messages: transcript, tools: input.toolbox.definitions, maxTokens: limits.maxTokens },
-      { signal },
-    );
+    const request: ModelRequest = {
+      system: input.system,
+      messages: transcript,
+      tools: input.toolbox.definitions,
+      maxTokens: limits.maxTokens,
+    };
+    const response = await withTimeout((signal) => input.model.createMessage(request, { signal }), {
+      scope: "model",
+      timeoutMs: Math.min(limits.modelTimeoutMs, deadline.remainingMs()),
+      parent: deadline.signal,
+    });
     addUsage(usage, response.usage);
 
     const content = replyBlocks(response);
@@ -92,7 +117,7 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
       return finish(content, finalStopReason(response.stopReason), step);
     }
 
-    const calls = await Promise.all(toolUses.map((toolUse) => callTool(input, toolUse)));
+    const calls = await Promise.all(toolUses.map((toolUse) => callTool(input, toolUse, limits, deadline)));
     toolCalls.push(...calls);
     transcript.push({ role: "user", content: calls.map(toToolResultBlock) });
   }
@@ -105,9 +130,29 @@ export async function runAgent(input: RunAgentInput): Promise<AgentRunResult> {
   }
 }
 
-async function callTool(input: RunAgentInput, toolUse: ToolUseBlock): Promise<AgentToolCall> {
+/** What the model is told when a tool is too slow. Like any tool failure, it must not guess. */
+const TOOL_TOO_SLOW = "The books took too long to answer. Tell the owner you could not check just now, and do not guess.";
+
+async function callTool(
+  input: RunAgentInput,
+  toolUse: ToolUseBlock,
+  limits: AgentLimits,
+  deadline: Deadline,
+): Promise<AgentToolCall> {
   const started = Date.now();
-  const result = await input.toolbox.run(toolUse.name, toolUse.input, input.context);
+  let result: ToolResult;
+  try {
+    // Tools are read-only, so abandoning a slow query only costs the database a little work.
+    result = await withTimeout(() => input.toolbox.run(toolUse.name, toolUse.input, input.context), {
+      scope: "tool",
+      timeoutMs: Math.min(limits.toolTimeoutMs, deadline.remainingMs()),
+      parent: deadline.signal,
+    });
+  } catch (error) {
+    // Only this call's own timeout is the model's to hear about; the run ending is not.
+    if (!(error instanceof AgentTimeoutError) || error.scope !== "tool" || deadline.signal.aborted) throw error;
+    result = { ok: false, tool: toolUse.name, error: { code: "TOOL_TIMEOUT", message: TOOL_TOO_SLOW } };
+  }
   return { id: toolUse.id, name: toolUse.name, input: toolUse.input, result, durationMs: Date.now() - started };
 }
 

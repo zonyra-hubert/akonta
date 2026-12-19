@@ -3,7 +3,7 @@
  * place of a result, so it can correct its input or explain the problem instead of guessing.
  */
 
-export type ToolErrorCode = "UNKNOWN_TOOL" | "INVALID_INPUT" | "INVALID_OUTPUT" | "TOOL_FAILED";
+export type ToolErrorCode = "UNKNOWN_TOOL" | "INVALID_INPUT" | "INVALID_OUTPUT" | "TOOL_FAILED" | "TOOL_TIMEOUT";
 
 /** One problem with a tool's input or output, pointing at the field. */
 export interface ToolIssue {

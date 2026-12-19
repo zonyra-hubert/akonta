@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { runAgent, type RunAgentInput } from "./agent-loop.js";
 import type { ToolResultBlock } from "./model.js";
+import { AgentAbortedError, AgentTimeoutError } from "./timeouts.js";
 import { createToolbox } from "./toolbox.js";
 import { BUSINESS_A, FIXTURE, FIXTURE_NOW } from "./testing/fixture.js";
 import { InMemoryAgentDataSource } from "./testing/in-memory-data-source.js";
@@ -188,5 +189,113 @@ describe("runAgent", () => {
   it("refuses an empty conversation", async () => {
     const { run } = setup([], { messages: [] });
     await expect(run()).rejects.toThrow(/must end with the owner's message/);
+  });
+});
+
+describe("runAgent limits", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A model call that only ends when its signal aborts, like a real HTTP request. */
+  const hangsUntilAborted: ScriptedTurn = (_request, signal) =>
+    new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+
+  /** A toolbox whose tools never return. */
+  function slowToolbox() {
+    return { ...createToolbox(), run: () => new Promise<never>(() => {}) };
+  }
+
+  it("cancels a model call that takes longer than modelTimeoutMs", async () => {
+    vi.useFakeTimers();
+    let cancelled: AbortSignal | undefined;
+    const { run } = setup(
+      [
+        (request, signal) => {
+          cancelled = signal;
+          return hangsUntilAborted(request, signal);
+        },
+      ],
+      { limits: { modelTimeoutMs: 1_000 } },
+    );
+    const result = run();
+    vi.advanceTimersByTime(1_000);
+
+    await expect(result).rejects.toEqual(new AgentTimeoutError("model", 1_000));
+    expect(cancelled?.aborted).toBe(true);
+  });
+
+  it("gives up when the whole run takes longer than timeoutMs", async () => {
+    vi.useFakeTimers();
+    const slowAnswer: ScriptedTurn = (request, signal) =>
+      new Promise((resolve, reject) => {
+        void request;
+        const reply = callsTools([{ id: "t", name: "get_revenue", input: { period: "today" } }]);
+        const timer = setTimeout(() => resolve(reply), 600);
+        signal.addEventListener(
+          "abort",
+          () => {
+            clearTimeout(timer);
+            reject(signal.reason);
+          },
+          { once: true },
+        );
+      });
+    const { run } = setup([slowAnswer, slowAnswer, slowAnswer], { limits: { timeoutMs: 1_000, modelTimeoutMs: 800 } });
+    // Expect before advancing, so the rejection always has a handler when it happens.
+    const timedOut = expect(run()).rejects.toEqual(new AgentTimeoutError("run", 1_000));
+    await vi.advanceTimersByTimeAsync(1_000);
+    await timedOut;
+  });
+
+  it("stops when the caller aborts", async () => {
+    const caller = new AbortController();
+    const { run } = setup([hangsUntilAborted], { signal: caller.signal });
+    const result = run();
+    caller.abort();
+    await expect(result).rejects.toBeInstanceOf(AgentAbortedError);
+  });
+
+  it("does not call the model if the caller already gave up", async () => {
+    const caller = new AbortController();
+    caller.abort();
+    const { model, run } = setup([says("Hi")], { signal: caller.signal });
+    await expect(run()).rejects.toBeInstanceOf(AgentAbortedError);
+    expect(model.requests).toHaveLength(0);
+  });
+
+  it("turns a slow tool into a TOOL_TIMEOUT result the model can explain", async () => {
+    vi.useFakeTimers();
+    const { model, run } = setup(
+      [callsTools([{ id: "t1", name: "get_revenue", input: { period: "today" } }]), says("I could not check just now.")],
+      { toolbox: slowToolbox(), limits: { toolTimeoutMs: 2_000 } },
+    );
+    const result = run();
+    await vi.advanceTimersByTimeAsync(2_000);
+    const done = await result;
+
+    expect(done).toMatchObject({ stopReason: "answered", answer: "I could not check just now." });
+    expect(done.toolCalls[0]!.result).toMatchObject({ ok: false, error: { code: "TOOL_TIMEOUT" } });
+    const [sent] = toolResultsSentIn(model, 1);
+    expect(sent!.is_error).toBe(true);
+    expect(JSON.parse(sent!.content).error.message).toMatch(/do not guess/);
+  });
+
+  it("ends the run, rather than reporting a tool timeout, when the run's own time runs out during a tool", async () => {
+    vi.useFakeTimers();
+    const { run } = setup([callsTools([{ id: "t1", name: "get_revenue", input: { period: "today" } }])], {
+      toolbox: slowToolbox(),
+      limits: { timeoutMs: 1_000, toolTimeoutMs: 5_000 },
+    });
+    const timedOut = expect(run()).rejects.toEqual(new AgentTimeoutError("run", 1_000));
+    await vi.advanceTimersByTimeAsync(1_000);
+    await timedOut;
+  });
+
+  it("leaves no timers behind once the run is over", async () => {
+    vi.useFakeTimers();
+    const { run } = setup([callsTools([{ id: "t1", name: "get_revenue", input: { period: "today" } }]), says("Done.")]);
+    await run();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
