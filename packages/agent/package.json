@@ -21,6 +21,7 @@
   "dependencies": {
     "@akonta/db": "workspace:*",
     "@akonta/ledger": "workspace:*",
+    "@anthropic-ai/sdk": "^1.23.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

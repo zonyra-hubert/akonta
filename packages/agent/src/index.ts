@@ -86,3 +86,12 @@ export {
   type AgentToolCall,
   type RunAgentInput,
 } from "./agent-loop.js";
+export {
+  ModelError,
+  createAnthropicModel,
+  isModelError,
+  toModelError,
+  type AnthropicMessages,
+  type AnthropicModelOptions,
+  type ModelErrorCode,
+} from "./anthropic-model.js";
