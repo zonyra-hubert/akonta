@@ -1,0 +1,141 @@
+import {
+  buildSystemPrompt,
+  createToolbox,
+  runAgent,
+  type AgentDataSource,
+  type AgentLimits,
+  type AgentStopReason,
+  type AgentToolCall,
+  type ModelClient,
+  type ModelUsage,
+  type Toolbox,
+} from "@akonta/agent";
+import { z } from "zod";
+
+/** Longest single message accepted, in characters. Questions are short; this stops pasted essays. */
+export const MAX_CHAT_MESSAGE_LENGTH = 2_000;
+/** Most messages a conversation may carry. Older turns should be dropped by the client. */
+export const MAX_CHAT_MESSAGES = 20;
+
+const chatMessageSchema = z
+  .object({
+    role: z.enum(["user", "assistant"], "Role must be user or assistant."),
+    content: z
+      .string("Message content must be text.")
+      .trim()
+      .min(1, "Messages cannot be empty.")
+      .max(MAX_CHAT_MESSAGE_LENGTH, `Keep each message under ${MAX_CHAT_MESSAGE_LENGTH} characters.`),
+  })
+  .strict();
+
+/**
+ * `POST /v1/chat` body: the conversation so far as plain text, oldest first, ending with the
+ * owner's new question. Only text crosses this boundary: tool calls and results are rebuilt on
+ * the server every time, so a client can never feed the agent a fake tool result.
+ */
+export const chatRequestSchema = z
+  .object({
+    messages: z
+      .array(chatMessageSchema)
+      .min(1, "Ask a question.")
+      .max(MAX_CHAT_MESSAGES, `Send at most ${MAX_CHAT_MESSAGES} messages; drop the oldest ones.`)
+      .refine((messages) => messages.every((message, i) => message.role === (i % 2 === 0 ? "user" : "assistant")), {
+        message: "Messages must alternate, starting with the owner.",
+      })
+      .refine((messages) => messages.at(-1)?.role === "user", { message: "The last message must be the owner's." }),
+  })
+  .strict();
+
+export type ChatRequest = z.output<typeof chatRequestSchema>;
+
+/** One tool call as the client sees it: enough to draw a card, nothing internal. */
+export type ChatToolCall =
+  | { readonly name: string; readonly input: unknown; readonly ok: true; readonly output: unknown }
+  | { readonly name: string; readonly input: unknown; readonly ok: false; readonly error: { code: string; message: string } };
+
+export interface ChatAnswer {
+  readonly answer: string;
+  readonly stopReason: AgentStopReason;
+  readonly toolCalls: readonly ChatToolCall[];
+  readonly steps: number;
+  readonly usage: ModelUsage;
+}
+
+export interface AnswerQuestionOptions {
+  readonly signal?: AbortSignal;
+}
+
+export type AnswerQuestion = (businessId: string, request: ChatRequest, options?: AnswerQuestionOptions) => Promise<ChatAnswer>;
+
+export interface AnswerQuestionDependencies {
+  readonly model: ModelClient;
+  readonly data: AgentDataSource;
+  /** The business's display name for the prompt; null if unknown. */
+  readonly businessName: (businessId: string) => Promise<string | null>;
+  readonly limits?: Partial<AgentLimits>;
+  /** Defaults to the read-only toolbox. */
+  readonly toolbox?: Toolbox;
+  readonly now?: () => Date;
+}
+
+/** What the owner reads when the agent did not finish with a proper answer. */
+export const FALLBACK_ANSWERS: Readonly<Record<Exclude<AgentStopReason, "answered">, string>> & {
+  readonly empty: string;
+} = {
+  max_steps: "I could not finish working that out. Try asking a simpler or more specific question.",
+  max_tokens: "My answer was cut short. Try asking about one thing at a time.",
+  refused: "I can't help with that. Ask me about your sales, payments or invoices.",
+  empty: "I don't have an answer for that. Try asking about your sales, payments or invoices.",
+};
+
+/**
+ * Answers an owner's question about their business by running the agent. The business comes
+ * from the authenticated session and is fixed in the tool context; nothing in the conversation
+ * can change it.
+ *
+ * @throws ModelError, AgentTimeoutError or AgentAbortedError from the run, for the route to map.
+ */
+export function createAnswerQuestion({
+  model,
+  data,
+  businessName,
+  limits,
+  toolbox = createToolbox(),
+  now = () => new Date(),
+}: AnswerQuestionDependencies): AnswerQuestion {
+  return async (businessId, request, options = {}) => {
+    const runAt = now();
+    const result = await runAgent({
+      model,
+      toolbox,
+      context: { businessId, now: runAt, data },
+      system: buildSystemPrompt({ now: runAt, businessName: (await businessName(businessId)) ?? undefined }),
+      messages: request.messages,
+      ...(limits && { limits }),
+      ...(options.signal && { signal: options.signal }),
+    });
+
+    return {
+      answer: answerText(result.stopReason, result.answer),
+      stopReason: result.stopReason,
+      toolCalls: result.toolCalls.map(toChatToolCall),
+      steps: result.steps,
+      usage: result.usage,
+    };
+  };
+}
+
+/**
+ * The model's text when it answered; otherwise a fixed explanation. A reply cut off mid-sentence
+ * or left unfinished after tool calls could state a half-worked-out figure, so it is not shown.
+ */
+function answerText(stopReason: AgentStopReason, answer: string): string {
+  if (stopReason !== "answered") return FALLBACK_ANSWERS[stopReason];
+  return answer === "" ? FALLBACK_ANSWERS.empty : answer;
+}
+
+function toChatToolCall({ name, input, result }: AgentToolCall): ChatToolCall {
+  return result.ok
+    ? { name, input, ok: true, output: result.output }
+    : { name, input, ok: false, error: { code: result.error.code, message: result.error.message } };
+}

@@ -17,6 +17,9 @@ importers:
 
   apps/api:
     dependencies:
+      '@akonta/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
       '@akonta/db':
         specifier: workspace:*
         version: link:../../packages/db
