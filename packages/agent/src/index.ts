@@ -78,3 +78,11 @@ export {
   type TimeoutScope,
   type WithTimeoutOptions,
 } from "./timeouts.js";
+export {
+  runAgent,
+  toToolResultBlock,
+  type AgentRunResult,
+  type AgentStopReason,
+  type AgentToolCall,
+  type RunAgentInput,
+} from "./agent-loop.js";
