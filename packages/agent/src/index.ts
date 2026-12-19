@@ -66,3 +66,4 @@ export {
   type ToolResultBlock,
   type ToolUseBlock,
 } from "./model.js";
+export { MAX_PROMPT_BUSINESS_NAME, buildSystemPrompt, type SystemPromptInput } from "./prompt.js";
