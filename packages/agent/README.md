@@ -1,6 +1,6 @@
 # @akonta/agent
 
-The tools the Akonta finance agent calls to answer questions about a business's books. Every tool is read-only, scoped to one business, and validated with Zod on the way in and on the way out.
+The Akonta finance agent: the tools it calls to answer questions about a business's books, and the loop that runs Claude over them. Every tool is read-only, scoped to one business, and validated with Zod on the way in and on the way out.
 
 ## Tools
 
@@ -52,6 +52,41 @@ const result = await toolbox.run("get_revenue", { period: "this_week" }, {
 - **Totals cover every match.** `list_unpaid_invoices` and `find_payment` return a page plus the full count (and amount owed), so a short list never makes the agent understate what is owed.
 - **Revenue comes from the ledger.** `get_revenue` uses `@akonta/ledger`'s revenue report, the same one the dashboard uses, so the agent and the dashboard always agree.
 - **Read-only by construction.** Tools only reach the books through `AgentDataSource`, which has no write methods.
+
+## The agent loop
+
+```ts
+import Anthropic from "@anthropic-ai/sdk";
+import { buildSystemPrompt, createAnthropicModel, createToolbox, runAgent } from "@akonta/agent";
+
+const now = new Date();
+const result = await runAgent({
+  model: createAnthropicModel({ messages: new Anthropic().messages, model: "claude-sonnet-4-5" }),
+  toolbox: createToolbox(),
+  context: { businessId, now, data },
+  system: buildSystemPrompt({ now, businessName: "Ama's Kitchen" }),
+  messages: [{ role: "user", content: "Who still owes me?" }],
+  limits: { maxSteps: 6, timeoutMs: 45_000 },
+  signal, // e.g. aborted when the HTTP client disconnects
+});
+// { answer, stopReason: "answered" | "max_steps" | "max_tokens" | "refused", steps, toolCalls, usage, transcript }
+```
+
+Each step sends the conversation to the model; if it asks for tools, they run (in parallel, all read-only) and their results go back as `tool_result` blocks, and the loop goes round again. It ends when the model stops asking for tools, or after `maxSteps` model calls.
+
+| Limit | Default | When it runs out |
+| --- | --- | --- |
+| `maxSteps` | 6 | Returns `stopReason: "max_steps"` with whatever text the model last wrote |
+| `timeoutMs` | 45 s | Throws `AgentTimeoutError` (scope `run`); the call in flight is cancelled |
+| `modelTimeoutMs` | 30 s | Throws `AgentTimeoutError` (scope `model`) and aborts the HTTP request |
+| `toolTimeoutMs` | 5 s | The tool's result becomes a `TOOL_TIMEOUT` error the model must explain; the run goes on |
+| `maxTokens` | 1024 | Returns `stopReason: "max_tokens"` |
+
+Per-call timeouts are capped by what is left of the run's. Everything is driven by `AbortSignal`s: `withTimeout` settles on time even if a client ignores its signal, and a caller aborting ends the run with `AgentAbortedError`.
+
+- **The model is a port.** The loop talks to `ModelClient`, a single `createMessage` call shaped like the Messages API. `createAnthropicModel` adapts the SDK and turns its errors into `ModelError` (`RATE_LIMITED`, `UNAVAILABLE`, `MISCONFIGURED`, `REJECTED`) so callers map failures without knowing the SDK; tests drive the loop with a scripted model.
+- **Failures are data where the model can act on them.** A bad argument, unknown tool or slow tool goes back as an `is_error` result. An outage or a timeout of the run itself is thrown, because the model cannot fix it.
+- **The transcript is kept.** Every tool call, its input and its validated result are returned, ready for the day 13 guardrail to check each number in the answer against.
 
 ## Tests
 

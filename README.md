@@ -24,7 +24,7 @@ apps/
 packages/
   db/         Prisma schema + client
   ledger/     double-entry ledger service (balanced, idempotent posting)
-  agent/      read-only finance tools for the agent, typed and validated with Zod
+  agent/      the finance agent: Zod-typed read-only tools and the Claude tool-use loop
   paystack/   typed Paystack API client and webhook signature/event helpers
   service-auth/ short-lived tokens the web app uses to call the API for a user
   mcp/        paystack-mcp server
@@ -117,6 +117,26 @@ Add customers at `/dashboard/customers`, then bill them from `/dashboard/invoice
 - **Overdue is computed**, not stored: an unpaid invoice is overdue from the day after its due date, in Ghana time.
 - Paystack needs an email for every payer. If a customer has none on file, the invoice page asks for one. After paying, customers land on the public `/payment-complete` page on `WEB_ORIGIN`.
 
+### Asking the agent
+
+Set `ANTHROPIC_API_KEY` in `.env` and restart the API; without it everything else runs and `POST /v1/chat` answers `503 CHAT_UNAVAILABLE`. Send the conversation as plain text, ending with the owner's question:
+
+```json
+{ "messages": [{ "role": "user", "content": "How much did I make this week?" }] }
+```
+
+The answer comes back with every tool the agent called and what it returned, so a client can show its working:
+
+```json
+{ "answer": "You made GHS 330.00 this week.", "stopReason": "answered", "steps": 2,
+  "toolCalls": [{ "name": "get_revenue", "input": { "period": "this_week" }, "ok": true, "output": { "...": "..." } }],
+  "usage": { "inputTokens": 1830, "outputTokens": 64 } }
+```
+
+- **Bounded.** Each answer gets at most `AGENT_MAX_STEPS` model calls (default 6) and `AGENT_TIMEOUT_MS` (default 45 s); one model call gets 30 s and one tool 5 s. A slow tool becomes an error the model must own up to; a slow run answers `504 CHAT_TIMEOUT`. Closing the request cancels the run.
+- **Text in, tools rebuilt.** Clients send text only; tool calls are re-run on the server every time, so no one can hand the agent a made-up tool result. The business comes from the session, never from the conversation.
+- **No half answers.** If the agent runs out of steps or is cut off mid-reply, the owner gets a fixed "try a simpler question" instead of a partial figure.
+
 The web app never sends a session cookie or key to the API from the browser. Its server mints a one-minute token for the signed-in user (see [packages/service-auth](./packages/service-auth/src/service-token.ts)), and the API exposes:
 
 | Method | Path | What it does |
@@ -128,6 +148,7 @@ The web app never sends a session cookie or key to the API from the browser. Its
 | `POST` | `/v1/customers` | Add a customer `{ name, email?, phone? }`; returns `201 { customer }` |
 | `POST` | `/v1/invoices` | Issue an invoice `{ customerId, amountPesewas, description?, dueDate? }`; returns `201 { invoice }` |
 | `POST` | `/v1/invoices/:invoiceId/payment-link` | The invoice's one unpaid Paystack link, created on first use; `{ email? }` overrides the customer's |
+| `POST` | `/v1/chat` | Answer `{ messages: [{ role, content }] }` about the caller's business; returns `{ answer, stopReason, toolCalls, steps, usage }` |
 
 `POST /webhooks/paystack/:businessId` sits outside `/v1`: Paystack calls it, so it is authenticated by signature rather than a service token.
 
