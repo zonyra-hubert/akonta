@@ -55,6 +55,39 @@ describe("loadConfig", () => {
     );
   });
 
+  it("leaves chat off without an Anthropic key, including a blank one", () => {
+    expect(loadConfig(base).chat).toBeNull();
+    expect(loadConfig({ ...base, ANTHROPIC_API_KEY: "" }).chat).toBeNull();
+  });
+
+  it("turns chat on with an Anthropic key and default limits", () => {
+    expect(loadConfig({ ...base, ANTHROPIC_API_KEY: "sk-ant-test-key" }).chat).toEqual({
+      anthropicApiKey: "sk-ant-test-key",
+      model: "claude-sonnet-4-5",
+      maxSteps: 6,
+      timeoutMs: 45_000,
+    });
+  });
+
+  it("reads the chat model and limits, treating blanks as unset", () => {
+    const chat = loadConfig({
+      ...base,
+      ANTHROPIC_API_KEY: "sk-ant-test-key",
+      ANTHROPIC_MODEL: "claude-haiku-4-5",
+      AGENT_MAX_STEPS: "3",
+      AGENT_TIMEOUT_MS: "",
+    }).chat;
+    expect(chat).toMatchObject({ model: "claude-haiku-4-5", maxSteps: 3, timeoutMs: 45_000 });
+  });
+
+  it("rejects a malformed Anthropic key, model or limit", () => {
+    const withChat = { ...base, ANTHROPIC_API_KEY: "sk-ant-test-key" };
+    expect(() => loadConfig({ ...base, ANTHROPIC_API_KEY: "sk_test_paystack" })).toThrow(/ANTHROPIC_API_KEY/);
+    expect(() => loadConfig({ ...withChat, ANTHROPIC_MODEL: "claude sonnet" })).toThrow(/ANTHROPIC_MODEL/);
+    expect(() => loadConfig({ ...withChat, AGENT_MAX_STEPS: "0" })).toThrow(/AGENT_MAX_STEPS/);
+    expect(() => loadConfig({ ...withChat, AGENT_TIMEOUT_MS: "500" })).toThrow(/AGENT_TIMEOUT_MS/);
+  });
+
   it("lists every missing variable at once", () => {
     expect(() => loadConfig({})).toThrow(/AUTH_SECRET[\s\S]*DATABASE_URL[\s\S]*PAYSTACK_KEY_ENCRYPTION_KEY/);
   });

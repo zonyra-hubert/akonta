@@ -31,7 +31,26 @@ const envSchema = z.object({
   REDIS_URL: z.url({ protocol: /^rediss?$/, error: "REDIS_URL must be a redis:// or rediss:// URL" }).default(
     "redis://localhost:6379",
   ),
+  /** Turns on the chat endpoint. Without it the API runs, and /v1/chat answers 503. */
+  ANTHROPIC_API_KEY: blankAsUnset(
+    z.string().startsWith("sk-ant-", "ANTHROPIC_API_KEY must start with sk-ant-").optional(),
+  ),
+  ANTHROPIC_MODEL: blankAsUnset(
+    z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9.:@_-]*$/i, "ANTHROPIC_MODEL must be a model id")
+      .default("claude-sonnet-4-5"),
+  ),
+  /** Model calls one chat answer may take; each tool round trip is one. */
+  AGENT_MAX_STEPS: blankAsUnset(z.coerce.number().int().min(1).max(20).default(6)),
+  /** Wall-clock budget for one chat answer, in milliseconds. */
+  AGENT_TIMEOUT_MS: blankAsUnset(z.coerce.number().int().min(1_000).max(300_000).default(45_000)),
 });
+
+/** `FOO=` in a .env file means "not set", not "set to the empty string". */
+function blankAsUnset<S extends z.ZodType>(schema: S) {
+  return z.preprocess((value) => (value === "" ? undefined : value), schema);
+}
 
 export interface ApiConfig {
   readonly port: number;
@@ -55,6 +74,15 @@ export interface ApiConfig {
   readonly publicUrl: string;
   /** Where the Paystack event queue lives. */
   readonly redisUrl: string;
+  /** The finance agent behind /v1/chat; null when ANTHROPIC_API_KEY is not set. */
+  readonly chat: ChatConfig | null;
+}
+
+export interface ChatConfig {
+  readonly anthropicApiKey: string;
+  readonly model: string;
+  readonly maxSteps: number;
+  readonly timeoutMs: number;
 }
 
 /** @throws Error listing every invalid variable. */
@@ -71,6 +99,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     PAYSTACK_CALLBACK_URL,
     API_PUBLIC_URL,
     REDIS_URL,
+    ANTHROPIC_API_KEY,
+    ANTHROPIC_MODEL,
+    AGENT_MAX_STEPS,
+    AGENT_TIMEOUT_MS,
   } = parsed.data;
   const webOrigin = WEB_ORIGIN.replace(/\/+$/, "");
   return {
@@ -82,6 +114,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     invoiceCallbackUrl: `${webOrigin}/payment-complete`,
     publicUrl: (API_PUBLIC_URL ?? `http://localhost:${PORT}`).replace(/\/+$/, ""),
     redisUrl: REDIS_URL,
+    chat: ANTHROPIC_API_KEY
+      ? { anthropicApiKey: ANTHROPIC_API_KEY, model: ANTHROPIC_MODEL, maxSteps: AGENT_MAX_STEPS, timeoutMs: AGENT_TIMEOUT_MS }
+      : null,
   };
 }
 
