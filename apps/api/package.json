@@ -19,6 +19,7 @@
     "@akonta/ledger": "workspace:*",
     "@akonta/paystack": "workspace:*",
     "@akonta/service-auth": "workspace:*",
+    "@anthropic-ai/sdk": "^1.23.0",
     "bullmq": "^6.7.14",
     "cors": "^2.8.5",
     "express": "^5.1.0",

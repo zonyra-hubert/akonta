@@ -1,7 +1,10 @@
-import { disconnectPrisma, getPrisma } from "@akonta/db";
+import { PrismaAgentDataSource, createAnthropicModel, createToolbox } from "@akonta/agent";
+import { disconnectPrisma, getPrisma, type PrismaClient } from "@akonta/db";
+import Anthropic from "@anthropic-ai/sdk";
 import { createApp } from "./app.js";
 import { PrismaUserLookup } from "./auth/prisma-user-lookup.js";
-import { loadConfig } from "./config.js";
+import { createAnswerQuestion, type AnswerQuestion } from "./chat/answer-question.js";
+import { loadConfig, type ChatConfig } from "./config.js";
 import { createCreateCustomer } from "./customers/create-customer.js";
 import { PrismaCustomerStore } from "./customers/customer-store.js";
 import { createCreateInvoice } from "./invoices/create-invoice.js";
@@ -27,6 +30,23 @@ const invoices = new PrismaInvoiceStore(db);
 // Stored webhook events go here; the worker process (src/worker.ts) posts them to the ledger.
 const eventQueue = createPaystackEventQueue({ connection: redisConnection(config.redisUrl) });
 
+/** The finance agent behind /v1/chat, or null (chat answers 503) without an Anthropic key. */
+function createChat(chat: ChatConfig | null, prisma: PrismaClient): AnswerQuestion | null {
+  if (!chat) return null;
+  // One SDK retry for a blip; the agent's own deadlines bound the total wait.
+  const anthropic = new Anthropic({ apiKey: chat.anthropicApiKey, maxRetries: 1 });
+  return createAnswerQuestion({
+    model: createAnthropicModel({ messages: anthropic.messages, model: chat.model }),
+    data: new PrismaAgentDataSource(prisma),
+    toolbox: createToolbox(undefined, {
+      onError: (error, tool) => console.error(`Agent tool ${tool} failed`, error),
+    }),
+    businessName: async (businessId) =>
+      (await prisma.business.findUnique({ where: { id: businessId }, select: { name: true } }))?.name ?? null,
+    limits: { maxSteps: chat.maxSteps, timeoutMs: chat.timeoutMs },
+  });
+}
+
 const app = createApp({
   webOrigin: config.webOrigin,
   v1: {
@@ -46,6 +66,7 @@ const app = createApp({
       startCheckout,
       callbackUrl: config.invoiceCallbackUrl,
     }),
+    answerQuestion: createChat(config.chat, db),
   },
   webhooks: {
     receivePaystackWebhook: createReceivePaystackWebhook({
@@ -59,6 +80,7 @@ const app = createApp({
 const server = app.listen(config.port, () => {
   console.log(`akonta-api listening on http://localhost:${config.port}`);
   console.log(`Paystack webhooks: ${config.publicUrl}/webhooks/paystack/<businessId>`);
+  console.log(config.chat ? `Chat agent: ${config.chat.model}` : "Chat agent: off (set ANTHROPIC_API_KEY to turn it on)");
 });
 
 function shutdown(signal: NodeJS.Signals): void {
