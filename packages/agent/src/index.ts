@@ -68,3 +68,13 @@ export {
 } from "./model.js";
 export { MAX_PROMPT_BUSINESS_NAME, buildSystemPrompt, type SystemPromptInput } from "./prompt.js";
 export { DEFAULT_AGENT_LIMITS, agentLimitsSchema, resolveAgentLimits, type AgentLimits } from "./limits.js";
+export {
+  AgentAbortedError,
+  AgentTimeoutError,
+  isAgentCancellation,
+  startDeadline,
+  withTimeout,
+  type Deadline,
+  type TimeoutScope,
+  type WithTimeoutOptions,
+} from "./timeouts.js";
