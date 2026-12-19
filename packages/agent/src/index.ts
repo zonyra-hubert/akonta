@@ -52,3 +52,17 @@ export {
   type ToolboxOptions,
 } from "./toolbox.js";
 export { PrismaAgentDataSource } from "./prisma-data-source.js";
+export {
+  isTextBlock,
+  isToolUseBlock,
+  type ContentBlock,
+  type ConversationMessage,
+  type ModelClient,
+  type ModelRequest,
+  type ModelResponse,
+  type ModelStopReason,
+  type ModelUsage,
+  type TextBlock,
+  type ToolResultBlock,
+  type ToolUseBlock,
+} from "./model.js";
