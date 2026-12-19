@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { Express } from "express";
 import { createApp } from "../app.js";
+import type { AnswerQuestion } from "../chat/answer-question.js";
 import { createCreateCustomer } from "../customers/create-customer.js";
 import { InMemoryCustomerStore } from "../customers/customer-store.js";
 import { createCreateInvoice } from "../invoices/create-invoice.js";
@@ -17,11 +18,16 @@ import { createReceivePaystackWebhook } from "../webhooks/receive-paystack-webho
 import { TEST_TOKEN_KEY, fakeUsers } from "./auth.js";
 import { FakePaystack, TEST_SECRET_KEY } from "./paystack.js";
 
+export interface TestApiOptions {
+  /** The chat agent; chat answers 503 without one, as when ANTHROPIC_API_KEY is unset. */
+  readonly answerQuestion?: AnswerQuestion;
+}
+
 /**
  * The full API wired to in-memory fakes. Users: "owner" owns biz_1, "rival" owns biz_2,
  * "newcomer" has no business yet.
  */
-export function createTestApi() {
+export function createTestApi({ answerQuestion }: TestApiOptions = {}) {
   const connectionStore = new InMemoryConnectionStore();
   const paystack = new FakePaystack();
   paystack.validKeys.add(TEST_SECRET_KEY);
@@ -60,6 +66,7 @@ export function createTestApi() {
         callbackUrl: "http://localhost:3000/payment-complete",
       }),
       publicUrl: "https://api.akonta.test",
+      ...(answerQuestion && { answerQuestion }),
     },
     webhooks: { receivePaystackWebhook: createReceivePaystackWebhook({ connections, events, queue }) },
   });
