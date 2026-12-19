@@ -1,8 +1,10 @@
 import { Router } from "express";
 import { requireBusiness, requireUser, type UserLookup } from "../auth/authenticate.js";
+import type { AnswerQuestion } from "../chat/answer-question.js";
 import type { CreateCustomer } from "../customers/create-customer.js";
 import type { InitializePayment } from "../payments/initialize-payment.js";
 import type { PaystackConnections } from "../paystack/connection-service.js";
+import { createChatRouter } from "./chat.js";
 import { createCustomersRouter } from "./customers.js";
 import { createInvoicesRouter, type InvoiceRouteDependencies } from "./invoices.js";
 import { createPaymentsRouter } from "./payments.js";
@@ -18,6 +20,8 @@ export interface V1Dependencies extends InvoiceRouteDependencies {
   readonly createCustomer: CreateCustomer;
   /** The API's public origin, for the webhook URL shown with a connection. */
   readonly publicUrl: string;
+  /** The finance agent. Omit or pass null when chat is not configured: /chat answers 503. */
+  readonly answerQuestion?: AnswerQuestion | null;
 }
 
 /** The versioned API. Every route requires a service token from the web app. */
@@ -34,6 +38,7 @@ export function createV1Router(deps: V1Dependencies): Router {
   router.use("/payments", requireBusiness, createPaymentsRouter(deps.initializePayment));
   router.use("/customers", requireBusiness, createCustomersRouter(deps.createCustomer));
   router.use("/invoices", requireBusiness, createInvoicesRouter(deps));
+  router.use("/chat", requireBusiness, createChatRouter(deps.answerQuestion ?? null));
 
   return router;
 }
