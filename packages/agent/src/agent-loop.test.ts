@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { runAgent, type RunAgentInput } from "./agent-loop.js";
+import { runAgent, type AgentEvent, type RunAgentInput } from "./agent-loop.js";
 import type { ToolResultBlock } from "./model.js";
 import { AgentAbortedError, AgentTimeoutError } from "./timeouts.js";
 import { createToolbox } from "./toolbox.js";
@@ -297,5 +297,120 @@ describe("runAgent limits", () => {
     const { run } = setup([callsTools([{ id: "t1", name: "get_revenue", input: { period: "today" } }]), says("Done.")]);
     await run();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("runAgent events", () => {
+  function recordEvents() {
+    const events: AgentEvent[] = [];
+    return { events, onEvent: (event: AgentEvent) => void events.push(event) };
+  }
+
+  it("reports nothing for a direct answer", async () => {
+    const { events, onEvent } = recordEvents();
+    await setup([says("Hello!")], { onEvent }).run();
+    expect(events).toEqual([]);
+  });
+
+  it("reports each tool call starting and then finishing with the call the result holds", async () => {
+    const { events, onEvent } = recordEvents();
+    const result = await setup(
+      [callsTools([{ id: "toolu_1", name: "get_revenue", input: { period: "today" } }]), says("GHS 330.00.")],
+      { onEvent },
+    ).run();
+
+    expect(events).toEqual([
+      { type: "tool_call_started", id: "toolu_1", name: "get_revenue", input: { period: "today" } },
+      { type: "tool_call_finished", call: result.toolCalls[0] },
+    ]);
+  });
+
+  it("announces every tool in a turn before any of them finishes", async () => {
+    const { events, onEvent } = recordEvents();
+    await setup(
+      [
+        callsTools([
+          { id: "toolu_a", name: "list_unpaid_invoices", input: {} },
+          { id: "toolu_b", name: "get_revenue", input: { period: "today" } },
+        ]),
+        says("Done."),
+      ],
+      { onEvent },
+    ).run();
+
+    expect(events.map((event) => event.type)).toEqual([
+      "tool_call_started",
+      "tool_call_started",
+      "tool_call_finished",
+      "tool_call_finished",
+    ]);
+    const finishedIds = events.flatMap((event) => (event.type === "tool_call_finished" ? [event.call.id] : []));
+    expect(finishedIds.sort()).toEqual(["toolu_a", "toolu_b"]);
+  });
+
+  it("reports failed tool calls as finished, with the error", async () => {
+    const { events, onEvent } = recordEvents();
+    await setup([callsTools([{ id: "toolu_x", name: "delete_everything", input: {} }]), says("I can't do that.")], {
+      onEvent,
+    }).run();
+
+    const finished = events.at(-1);
+    expect(finished).toMatchObject({ type: "tool_call_finished", call: { id: "toolu_x", result: { ok: false } } });
+  });
+
+  it("keeps steps in order across a multi-step run", async () => {
+    const { events, onEvent } = recordEvents();
+    await setup(
+      [
+        callsTools([{ id: "toolu_1", name: "get_revenue", input: { period: "today" } }]),
+        callsTools([{ id: "toolu_2", name: "list_unpaid_invoices", input: {} }]),
+        says("Done."),
+      ],
+      { onEvent },
+    ).run();
+
+    expect(events.map((event) => (event.type === "tool_call_started" ? `start:${event.id}` : `end:${event.call.id}`))).toEqual([
+      "start:toolu_1",
+      "end:toolu_1",
+      "start:toolu_2",
+      "end:toolu_2",
+    ]);
+  });
+
+  it("still answers when the listener throws", async () => {
+    const onEvent = vi.fn(() => {
+      throw new Error("socket closed");
+    });
+    const result = await setup(
+      [callsTools([{ id: "toolu_1", name: "get_revenue", input: { period: "today" } }]), says("GHS 330.00.")],
+      { onEvent },
+    ).run();
+
+    expect(result).toMatchObject({ stopReason: "answered", answer: "GHS 330.00." });
+    expect(onEvent).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports a slow tool finishing with TOOL_TIMEOUT", async () => {
+    vi.useFakeTimers();
+    try {
+      const { events, onEvent } = recordEvents();
+      const result = setup(
+        [callsTools([{ id: "t1", name: "get_revenue", input: { period: "today" } }]), says("I could not check.")],
+        {
+          toolbox: { ...createToolbox(), run: () => new Promise<never>(() => {}) },
+          limits: { toolTimeoutMs: 1_000 },
+          onEvent,
+        },
+      ).run();
+      await vi.advanceTimersByTimeAsync(1_000);
+      await result;
+
+      expect(events.at(-1)).toMatchObject({
+        type: "tool_call_finished",
+        call: { id: "t1", result: { ok: false, error: { code: "TOOL_TIMEOUT" } } },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
