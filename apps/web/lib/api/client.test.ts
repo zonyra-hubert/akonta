@@ -143,3 +143,71 @@ describe("createApiClient", () => {
     expect(await apiErrorFrom(api.getPaystackConnection())).toMatchObject({ status: 0, code: "NETWORK_ERROR" });
   });
 });
+
+describe("streamChat", () => {
+  const MESSAGES = [{ role: "user", content: "Sales today?" }] as const;
+
+  function ndjsonResponse(...events: unknown[]): Response {
+    const body = events.map((event) => `${JSON.stringify(event)}\n`).join("");
+    return new Response(body, { status: 200, headers: { "Content-Type": "application/x-ndjson" } });
+  }
+
+  async function collect<T>(events: AsyncIterable<T>): Promise<T[]> {
+    const items: T[] = [];
+    for await (const event of events) items.push(event);
+    return items;
+  }
+
+  it("POSTs the conversation to the stream endpoint asking for NDJSON", async () => {
+    const { api, fetchImpl } = clientAnswering(() => ndjsonResponse());
+    await api.streamChat(MESSAGES);
+
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe("http://api.test/v1/chat/stream");
+    expect(init?.method).toBe("POST");
+    expect((init?.headers as Record<string, string>).Accept).toBe("application/x-ndjson");
+    expect(JSON.parse(init?.body as string)).toEqual({ messages: MESSAGES });
+  });
+
+  it("yields the validated events in order", async () => {
+    const toolCall = { type: "tool-call", id: "t1", name: "get_revenue", input: { period: "today" } };
+    const error = { type: "error", error: { code: "CHAT_TIMEOUT", message: "Too long." } };
+    const { api } = clientAnswering(() => ndjsonResponse(toolCall, error));
+    expect(await collect(await api.streamChat(MESSAGES))).toEqual([toolCall, error]);
+  });
+
+  it("rejects with the API's error when the question is refused before streaming", async () => {
+    const { api } = clientAnswering(() =>
+      jsonResponse(503, { error: { code: "CHAT_UNAVAILABLE", message: "Chat is not set up on this server yet." } }),
+    );
+    expect(await apiErrorFrom(api.streamChat(MESSAGES))).toMatchObject({ status: 503, code: "CHAT_UNAVAILABLE" });
+  });
+
+  it("reports an unreachable API as NETWORK_ERROR", async () => {
+    const fetchImpl = vi.fn<typeof fetch>(async () => {
+      throw new TypeError("fetch failed");
+    });
+    const api = createApiClient({ baseUrl: "http://api.test", tokenKey, fetch: fetchImpl }).forUser("user_1");
+    expect(await apiErrorFrom(api.streamChat(MESSAGES))).toMatchObject({ code: "NETWORK_ERROR" });
+  });
+
+  it("passes on the caller's abort signal", async () => {
+    const { api, fetchImpl } = clientAnswering(() => ndjsonResponse());
+    const caller = new AbortController();
+    await api.streamChat(MESSAGES, { signal: caller.signal });
+
+    const signal = fetchImpl.mock.calls[0]![1]!.signal!;
+    expect(signal.aborted).toBe(false);
+    caller.abort();
+    expect(signal.aborted).toBe(true);
+  });
+
+  it("gives up after chatTimeoutMs", async () => {
+    // AbortSignal.timeout runs on the real clock, so use a short real timeout.
+    const fetchImpl = vi.fn<typeof fetch>(async () => ndjsonResponse());
+    const api = createApiClient({ baseUrl: "http://api.test", tokenKey, fetch: fetchImpl, chatTimeoutMs: 20 });
+    await api.forUser("user_1").streamChat(MESSAGES);
+    const signal = fetchImpl.mock.calls[0]![1]!.signal!;
+    await vi.waitFor(() => expect(signal.aborted).toBe(true));
+  });
+});

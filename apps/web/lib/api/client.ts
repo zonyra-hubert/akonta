@@ -1,5 +1,6 @@
 import { deriveServiceTokenKey, signServiceToken } from "@akonta/service-auth";
 import { z } from "zod";
+import { readChatEvents, type ChatStreamEvent } from "@/lib/chat/stream-events";
 
 /**
  * Server-side client for the Akonta API. Only ever import this from server code (server
@@ -92,12 +93,23 @@ export interface CreateInvoiceRequest {
   readonly dueDate?: string;
 }
 
+/** One turn of a chat as the API takes it: plain text only. */
+export interface ChatTurn {
+  readonly role: "user" | "assistant";
+  readonly content: string;
+}
+
 export interface ApiClientOptions {
   /** API origin, e.g. http://localhost:4000. */
   readonly baseUrl: string;
   /** From deriveServiceTokenKey(AUTH_SECRET). */
   readonly tokenKey: Uint8Array;
   readonly timeoutMs?: number;
+  /**
+   * How long a streamed chat may run, end to end. Longer than the API's own agent deadline
+   * (45s by default), so the API's CHAT_TIMEOUT event normally arrives before this fires.
+   */
+  readonly chatTimeoutMs?: number;
   /** Injected for tests. */
   readonly fetch?: typeof fetch;
 }
@@ -112,6 +124,12 @@ export interface UserApi {
   createInvoice(input: CreateInvoiceRequest): Promise<IssuedInvoice>;
   /** The invoice's one unpaid link, created on first use. `email` is for customers without one. */
   createPaymentLink(invoiceId: string, input?: { email?: string }): Promise<PaymentLink>;
+  /**
+   * Asks the finance agent about the conversation's last message and streams its progress. Resolves
+   * once the API has accepted the question; problems before that (chat not set up, invalid
+   * conversation) reject with an ApiError instead. Aborting `signal` cancels the agent's run.
+   */
+  streamChat(messages: readonly ChatTurn[], options?: { signal?: AbortSignal }): Promise<AsyncGenerator<ChatStreamEvent>>;
 }
 
 export interface ApiClient {
@@ -122,29 +140,40 @@ export function createApiClient({
   baseUrl,
   tokenKey,
   timeoutMs = 15_000,
+  chatTimeoutMs = 60_000,
   fetch: fetchImpl = globalThis.fetch,
 }: ApiClientOptions): ApiClient {
   const origin = baseUrl.replace(/\/+$/, "");
 
-  async function send(userId: string, method: string, path: string, body?: unknown): Promise<unknown> {
+  interface RequestOptions {
+    readonly body?: unknown;
+    readonly accept?: string;
+    readonly signal: AbortSignal;
+  }
+
+  /** Sends one authenticated request. Throws NETWORK_ERROR if there is no response at all. */
+  async function request(userId: string, method: string, path: string, options: RequestOptions): Promise<Response> {
+    const { body, accept = "application/json", signal } = options;
     const token = await signServiceToken({ userId }, tokenKey);
-    let response: Response;
     try {
-      response = await fetchImpl(`${origin}${path}`, {
+      return await fetchImpl(`${origin}${path}`, {
         method,
         headers: {
           Authorization: `Bearer ${token}`,
-          Accept: "application/json",
+          Accept: accept,
           ...(body !== undefined && { "Content-Type": "application/json" }),
         },
         body: body === undefined ? undefined : JSON.stringify(body),
         cache: "no-store",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal,
       });
     } catch {
       throw new ApiError(0, "NETWORK_ERROR", "We could not reach the Akonta API. Try again shortly.");
     }
+  }
 
+  async function send(userId: string, method: string, path: string, body?: unknown): Promise<unknown> {
+    const response = await request(userId, method, path, { body, signal: AbortSignal.timeout(timeoutMs) });
     if (response.status === 204) return undefined;
     const payload: unknown = await response.json().catch(() => undefined);
     if (!response.ok) throw toApiError(response.status, payload);
@@ -181,6 +210,20 @@ export function createApiClient({
           const path = `/v1/invoices/${encodeURIComponent(invoiceId)}/payment-link`;
           const payload = await send(userId, "POST", path, input);
           return parse(z.object({ paymentLink: paymentLinkSchema }), payload).paymentLink;
+        },
+        async streamChat(messages, options = {}) {
+          const timeout = AbortSignal.timeout(chatTimeoutMs);
+          const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+          const response = await request(userId, "POST", "/v1/chat/stream", {
+            body: { messages },
+            accept: "application/x-ndjson",
+            signal,
+          });
+          if (!response.ok) {
+            throw toApiError(response.status, await response.json().catch(() => undefined));
+          }
+          if (!response.body) throw new ApiError(502, "UNEXPECTED_RESPONSE", "The API returned an empty stream.");
+          return readChatEvents(response.body);
         },
       };
     },
