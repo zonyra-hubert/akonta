@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ROUTES, decideRouteAccess, homePathFor, invoicePath, isProtectedPath, safeCallbackUrl } from "./routes";
 
 describe("isProtectedPath", () => {
-  it.each(["/dashboard", "/dashboard/payments", ROUTES.customers, ROUTES.newInvoice, invoicePath("inv_1"), "/onboarding", "/onboarding/step-2"])("protects %s", (path) => {
+  it.each(["/dashboard", "/dashboard/payments", ROUTES.customers, ROUTES.chat, ROUTES.newInvoice, invoicePath("inv_1"), "/onboarding", "/onboarding/step-2"])("protects %s", (path) => {
     expect(isProtectedPath(path)).toBe(true);
   });
 

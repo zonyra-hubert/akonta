@@ -5,6 +5,7 @@ const TABS = [
   { id: "home", label: "Home", href: ROUTES.dashboard },
   { id: "invoices", label: "Invoices", href: ROUTES.invoices },
   { id: "customers", label: "Customers", href: ROUTES.customers },
+  { id: "chat", label: "Ask", href: ROUTES.chat },
 ] as const;
 
 export type DashboardTab = (typeof TABS)[number]["id"];

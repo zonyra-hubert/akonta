@@ -1,4 +1,4 @@
-import type { UIMessageChunk } from "ai";
+import { createUIMessageStream, readUIMessageStream, type UIMessage, type UIMessageChunk } from "ai";
 import { describe, expect, it } from "vitest";
 import { ChatStreamError, type ChatStreamEvent } from "./stream-events";
 import { STREAM_CUT_OFF, STREAM_GARBLED, pipeChatEvents, toUIChunks } from "./ui-chunks";
@@ -124,5 +124,35 @@ describe("pipeChatEvents", () => {
   it("ignores anything after the answer", async () => {
     const chunks = await pipe(eventsOf(ANSWER, TOOL_CALL, ERROR));
     expect(chunks.at(-1)).toEqual({ type: "finish", finishReason: "stop" });
+  });
+});
+
+describe("pipeChatEvents with the AI SDK", () => {
+  /** Runs the chunks through the SDK's own message assembly, as useChat does in the browser. */
+  async function assemble(...events: ChatStreamEvent[]) {
+    const stream = createUIMessageStream({ execute: ({ writer }) => pipeChatEvents(eventsOf(...events), writer, () => "text_1") });
+    let last: UIMessage | undefined;
+    for await (const message of readUIMessageStream({ stream, onError: () => {} })) last = message;
+    return last;
+  }
+
+  it("builds one assistant message with a finished tool card and the answer", async () => {
+    const message = await assemble(TOOL_CALL, TOOL_OK, ANSWER);
+    expect(message?.parts).toEqual([
+      expect.objectContaining({
+        type: "dynamic-tool",
+        toolName: "get_revenue",
+        toolCallId: "t1",
+        state: "output-available",
+        input: { period: "today" },
+        output: { revenue: 1 },
+      }),
+      expect.objectContaining({ type: "text", text: "You made GHS 330.00 today.", state: "done" }),
+    ]);
+  });
+
+  it("marks a failed tool card with its error code", async () => {
+    const message = await assemble(TOOL_CALL, TOOL_FAILED, ANSWER);
+    expect(message?.parts[0]).toEqual(expect.objectContaining({ state: "output-error", errorText: "TOOL_TIMEOUT" }));
   });
 });

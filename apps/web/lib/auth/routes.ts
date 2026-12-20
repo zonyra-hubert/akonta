@@ -12,6 +12,8 @@ export const ROUTES = {
   customers: "/dashboard/customers",
   invoices: "/dashboard/invoices",
   newInvoice: "/dashboard/invoices/new",
+  /** Ask the finance agent about the business. */
+  chat: "/dashboard/chat",
   /** Public: where customers land after paying an invoice. Must match the API's config. */
   paymentComplete: "/payment-complete",
 } as const;
