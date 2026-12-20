@@ -27,7 +27,26 @@ export interface RunAgentInput {
   readonly limits?: Partial<AgentLimits>;
   /** Aborted when the caller stops waiting; cancels the model call in flight. */
   readonly signal?: AbortSignal;
+  /**
+   * Told about each tool call as it starts and finishes, so a caller can show progress while the
+   * run is still going. Called synchronously; a listener that throws is ignored, never the run.
+   */
+  readonly onEvent?: AgentEventListener;
 }
+
+/**
+ * Progress from a run that is still going.
+ * - `tool_call_started`: the model asked for a tool and it is running now.
+ * - `tool_call_finished`: that tool came back, with its result (or error) and how long it took.
+ *
+ * Every started call is followed by exactly one finished call with the same `id`, unless the run
+ * itself ends first (timeout, abort, model failure).
+ */
+export type AgentEvent =
+  | { readonly type: "tool_call_started"; readonly id: string; readonly name: string; readonly input: unknown }
+  | { readonly type: "tool_call_finished"; readonly call: AgentToolCall };
+
+export type AgentEventListener = (event: AgentEvent) => void;
 
 /**
  * How the run ended.
@@ -117,7 +136,16 @@ async function loop(input: RunAgentInput, limits: AgentLimits, deadline: Deadlin
       return finish(content, finalStopReason(response.stopReason), step);
     }
 
-    const calls = await Promise.all(toolUses.map((toolUse) => callTool(input, toolUse, limits, deadline)));
+    for (const { id, name, input: toolInput } of toolUses) {
+      emit(input.onEvent, { type: "tool_call_started", id, name, input: toolInput });
+    }
+    const calls = await Promise.all(
+      toolUses.map(async (toolUse) => {
+        const call = await callTool(input, toolUse, limits, deadline);
+        emit(input.onEvent, { type: "tool_call_finished", call });
+        return call;
+      }),
+    );
     toolCalls.push(...calls);
     transcript.push({ role: "user", content: calls.map(toToolResultBlock) });
   }
@@ -154,6 +182,19 @@ async function callTool(
     result = { ok: false, tool: toolUse.name, error: { code: "TOOL_TIMEOUT", message: TOOL_TOO_SLOW } };
   }
   return { id: toolUse.id, name: toolUse.name, input: toolUse.input, result, durationMs: Date.now() - started };
+}
+
+/**
+ * Hands an event to the listener, if any. Progress is a side channel: a listener that throws (say,
+ * writing to a socket that just closed) must not cost the owner their answer.
+ */
+function emit(listener: AgentEventListener | undefined, event: AgentEvent): void {
+  if (!listener) return;
+  try {
+    listener(event);
+  } catch {
+    // Ignored on purpose; see above.
+  }
 }
 
 /** The tool result block for a call: the validated output, or the error, as JSON text. */

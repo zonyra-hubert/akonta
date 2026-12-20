@@ -81,6 +81,8 @@ export {
 export {
   runAgent,
   toToolResultBlock,
+  type AgentEvent,
+  type AgentEventListener,
   type AgentRunResult,
   type AgentStopReason,
   type AgentToolCall,
