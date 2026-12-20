@@ -68,6 +68,7 @@ const result = await runAgent({
   messages: [{ role: "user", content: "Who still owes me?" }],
   limits: { maxSteps: 6, timeoutMs: 45_000 },
   signal, // e.g. aborted when the HTTP client disconnects
+  onEvent: (event) => stream.write(event), // optional: progress while the run goes on
 });
 // { answer, stopReason: "answered" | "max_steps" | "max_tokens" | "refused", steps, toolCalls, usage, transcript }
 ```
@@ -81,6 +82,8 @@ Each step sends the conversation to the model; if it asks for tools, they run (i
 | `modelTimeoutMs` | 30 s | Throws `AgentTimeoutError` (scope `model`) and aborts the HTTP request |
 | `toolTimeoutMs` | 5 s | The tool's result becomes a `TOOL_TIMEOUT` error the model must explain; the run goes on |
 | `maxTokens` | 1024 | Returns `stopReason: "max_tokens"` |
+
+`onEvent` hears `tool_call_started` (id, name, input) when a tool begins and `tool_call_finished` (the full `AgentToolCall`) when it returns, which is how the API streams tool cards to the chat. Every tool in a turn is announced before any finishes. The listener is called synchronously and anything it throws is ignored: progress is a side channel and must never cost the owner the answer.
 
 Per-call timeouts are capped by what is left of the run's. Everything is driven by `AbortSignal`s: `withTimeout` settles on time even if a client ignores its signal, and a caller aborting ends the run with `AgentAbortedError`.
 

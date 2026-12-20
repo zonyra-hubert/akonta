@@ -137,6 +137,14 @@ The answer comes back with every tool the agent called and what it returned, so 
 - **Text in, tools rebuilt.** Clients send text only; tool calls are re-run on the server every time, so no one can hand the agent a made-up tool result. The business comes from the session, never from the conversation.
 - **No half answers.** If the agent runs out of steps or is cut off mid-reply, the owner gets a fixed "try a simpler question" instead of a partial figure.
 
+Signed-in owners chat on the dashboard's **Ask** page (`/dashboard/chat`). It uses the Vercel AI SDK's `useChat`, talking to the web app's own `POST /api/chat`, which relays `POST /v1/chat/stream` from the API:
+
+```
+browser (useChat) --SSE UI chunks--> /api/chat (Next.js, session) --NDJSON events--> /v1/chat/stream (agent)
+```
+
+The stream sends a `tool-call` line as each tool starts and a `tool-result` line when it returns, then one `answer` (same shape as `POST /v1/chat`) or `error` line. Each tool shows up as a card ("Checked your revenue this week · GHS 330.00") while the agent works; the answer appears once it is final, because the API swaps unfinished replies for a fixed explanation. Refusals before the stream starts (chat not set up, rate limited) come back as sentences the chat shows as the error, and closing the page cancels the run.
+
 The web app never sends a session cookie or key to the API from the browser. Its server mints a one-minute token for the signed-in user (see [packages/service-auth](./packages/service-auth/src/service-token.ts)), and the API exposes:
 
 | Method | Path | What it does |
@@ -149,6 +157,7 @@ The web app never sends a session cookie or key to the API from the browser. Its
 | `POST` | `/v1/invoices` | Issue an invoice `{ customerId, amountPesewas, description?, dueDate? }`; returns `201 { invoice }` |
 | `POST` | `/v1/invoices/:invoiceId/payment-link` | The invoice's one unpaid Paystack link, created on first use; `{ email? }` overrides the customer's |
 | `POST` | `/v1/chat` | Answer `{ messages: [{ role, content }] }` about the caller's business; returns `{ answer, stopReason, toolCalls, steps, usage }` |
+| `POST` | `/v1/chat/stream` | Same body; streams NDJSON `tool-call` / `tool-result` events while the agent works, then `answer` or `error` |
 
 `POST /webhooks/paystack/:businessId` sits outside `/v1`: Paystack calls it, so it is authenticated by signature rather than a service token.
 
