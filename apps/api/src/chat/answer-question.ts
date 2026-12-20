@@ -3,6 +3,7 @@ import {
   createToolbox,
   runAgent,
   type AgentDataSource,
+  type AgentEvent,
   type AgentLimits,
   type AgentStopReason,
   type AgentToolCall,
@@ -11,6 +12,7 @@ import {
   type Toolbox,
 } from "@akonta/agent";
 import { z } from "zod";
+import type { ChatProgressEvent, ChatProgressListener } from "./chat-events.js";
 
 /** Longest single message accepted, in characters. Questions are short; this stops pasted essays. */
 export const MAX_CHAT_MESSAGE_LENGTH = 2_000;
@@ -48,10 +50,19 @@ export const chatRequestSchema = z
 
 export type ChatRequest = z.output<typeof chatRequestSchema>;
 
-/** One tool call as the client sees it: enough to draw a card, nothing internal. */
+/**
+ * One tool call as the client sees it: enough to draw a card, nothing internal. `id` matches the
+ * `tool-call` event that announced it on the stream.
+ */
 export type ChatToolCall =
-  | { readonly name: string; readonly input: unknown; readonly ok: true; readonly output: unknown }
-  | { readonly name: string; readonly input: unknown; readonly ok: false; readonly error: { code: string; message: string } };
+  | { readonly id: string; readonly name: string; readonly input: unknown; readonly ok: true; readonly output: unknown }
+  | {
+      readonly id: string;
+      readonly name: string;
+      readonly input: unknown;
+      readonly ok: false;
+      readonly error: { code: string; message: string };
+    };
 
 export interface ChatAnswer {
   readonly answer: string;
@@ -63,6 +74,8 @@ export interface ChatAnswer {
 
 export interface AnswerQuestionOptions {
   readonly signal?: AbortSignal;
+  /** Told about each tool call as it starts and finishes, for streaming progress to the owner. */
+  readonly onProgress?: ChatProgressListener;
 }
 
 export type AnswerQuestion = (businessId: string, request: ChatRequest, options?: AnswerQuestionOptions) => Promise<ChatAnswer>;
@@ -113,6 +126,7 @@ export function createAnswerQuestion({
       messages: request.messages,
       ...(limits && { limits }),
       ...(options.signal && { signal: options.signal }),
+      ...(options.onProgress && { onEvent: toProgressListener(options.onProgress) }),
     });
 
     return {
@@ -134,8 +148,20 @@ function answerText(stopReason: AgentStopReason, answer: string): string {
   return answer === "" ? FALLBACK_ANSWERS.empty : answer;
 }
 
-function toChatToolCall({ name, input, result }: AgentToolCall): ChatToolCall {
+function toChatToolCall({ id, name, input, result }: AgentToolCall): ChatToolCall {
   return result.ok
-    ? { name, input, ok: true, output: result.output }
-    : { name, input, ok: false, error: { code: result.error.code, message: result.error.message } };
+    ? { id, name, input, ok: true, output: result.output }
+    : { id, name, input, ok: false, error: { code: result.error.code, message: result.error.message } };
+}
+
+/** Adapts the agent's events to the client-facing shape, dropping internals like timings. */
+function toProgressListener(onProgress: ChatProgressListener): (event: AgentEvent) => void {
+  return (event) => onProgress(toProgressEvent(event));
+}
+
+function toProgressEvent(event: AgentEvent): ChatProgressEvent {
+  if (event.type === "tool_call_started") {
+    return { type: "tool-call", id: event.id, name: event.name, input: event.input };
+  }
+  return { type: "tool-result", ...toChatToolCall(event.call) };
 }

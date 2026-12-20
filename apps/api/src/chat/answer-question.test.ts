@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeModel, fakeAgentData, reply, toolCall, type FakeTurn } from "../testing/agent.js";
+import type { ChatProgressEvent } from "./chat-events.js";
 import {
   FALLBACK_ANSWERS,
   MAX_CHAT_MESSAGES,
@@ -71,6 +72,7 @@ describe("createAnswerQuestion", () => {
       usage: { inputTokens: 100, outputTokens: 20 },
       toolCalls: [
         {
+          id: "t1",
           name: "get_revenue",
           input: { period: "today" },
           ok: true,
@@ -107,6 +109,7 @@ describe("createAnswerQuestion", () => {
     const { answer } = setup([toolCall("t1", "get_revenue", { period: "fortnight" }), reply("Sorry.")]);
     const [call] = (await answer("biz_1", ASK)).toolCalls;
     expect(call).toEqual({
+      id: "t1",
       name: "get_revenue",
       input: { period: "fortnight" },
       ok: false,
@@ -145,5 +148,45 @@ describe("createAnswerQuestion", () => {
     });
     expect((await answer("biz_1", ASK)).stopReason).toBe("max_steps");
     expect(model.requests).toHaveLength(1);
+  });
+});
+
+describe("createAnswerQuestion progress", () => {
+  it("reports each tool call starting and finishing, in the shape the client sees", async () => {
+    const { answer } = setup([toolCall("t1", "get_revenue", { period: "today" }), reply("GHS 330.00.")]);
+    const events: ChatProgressEvent[] = [];
+    const result = await answer("biz_1", ASK, { onProgress: (event) => events.push(event) });
+
+    expect(events).toEqual([
+      { type: "tool-call", id: "t1", name: "get_revenue", input: { period: "today" } },
+      { type: "tool-result", ...result.toolCalls[0] },
+    ]);
+  });
+
+  it("reports failed tools with only their code and message", async () => {
+    const { answer } = setup([toolCall("t1", "get_revenue", { period: "fortnight" }), reply("Sorry.")]);
+    const events: ChatProgressEvent[] = [];
+    await answer("biz_1", ASK, { onProgress: (event) => events.push(event) });
+
+    expect(events[1]).toEqual({
+      type: "tool-result",
+      id: "t1",
+      name: "get_revenue",
+      input: { period: "fortnight" },
+      ok: false,
+      error: { code: "INVALID_INPUT", message: expect.any(String) },
+    });
+  });
+
+  it("leaves out timings and other internals", async () => {
+    const { answer } = setup([toolCall("t1", "get_revenue", { period: "today" }), reply("Done.")]);
+    const events: ChatProgressEvent[] = [];
+    await answer("biz_1", ASK, { onProgress: (event) => events.push(event) });
+    expect(JSON.stringify(events)).not.toMatch(/durationMs|businessId/);
+  });
+
+  it("works the same without a listener", async () => {
+    const { answer } = setup([toolCall("t1", "get_revenue", { period: "today" }), reply("Done.")]);
+    expect((await answer("biz_1", ASK)).answer).toBe("Done.");
   });
 });
