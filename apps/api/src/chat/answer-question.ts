@@ -89,6 +89,16 @@ export interface AnswerQuestionDependencies {
   /** Defaults to the read-only toolbox. */
   readonly toolbox?: Toolbox;
   readonly now?: () => Date;
+  /** Told when the guardrail withholds an answer, so operators can see how often it happens. */
+  readonly onWithheld?: (withheld: WithheldAnswer) => void;
+}
+
+export interface WithheldAnswer {
+  readonly businessId: string;
+  /** The figures no tool returned, as the model wrote them. */
+  readonly unsupportedFigures: readonly string[];
+  /** Rewrites the model was given before the answer was withheld. */
+  readonly corrections: number;
 }
 
 /** What the owner reads when the agent did not finish with a proper answer. */
@@ -117,6 +127,7 @@ export function createAnswerQuestion({
   limits,
   toolbox = createToolbox(),
   now = () => new Date(),
+  onWithheld,
 }: AnswerQuestionDependencies): AnswerQuestion {
   return async (businessId, request, options = {}) => {
     const runAt = now();
@@ -133,6 +144,9 @@ export function createAnswerQuestion({
       ...(options.onProgress && { onEvent: toProgressListener(options.onProgress) }),
     });
 
+    if (result.stopReason === "ungrounded") {
+      onWithheld?.({ businessId, unsupportedFigures: result.unsupportedFigures, corrections: result.corrections });
+    }
     return {
       answer: answerText(result.stopReason, result.answer),
       stopReason: result.stopReason,

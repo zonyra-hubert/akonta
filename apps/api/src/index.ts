@@ -44,6 +44,11 @@ function createChat(chat: ChatConfig | null, prisma: PrismaClient): AnswerQuesti
     businessName: async (businessId) =>
       (await prisma.business.findUnique({ where: { id: businessId }, select: { name: true } }))?.name ?? null,
     limits: { maxSteps: chat.maxSteps, timeoutMs: chat.timeoutMs },
+    // Counts only: the figures may be close to an owner's real ones, which do not belong in logs.
+    onWithheld: ({ businessId, unsupportedFigures, corrections }) =>
+      console.warn(
+        `Withheld a chat answer for business ${businessId}: ${unsupportedFigures.length} unsupported figure(s) after ${corrections} correction(s)`,
+      ),
   });
 }
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FakeModel, fakeAgentData, reply, toolCall, type FakeTurn } from "../testing/agent.js";
 import type { ChatProgressEvent } from "./chat-events.js";
 import {
@@ -103,6 +103,21 @@ describe("createAnswerQuestion", () => {
     const { answer, model } = setup([reply("Hi")], null);
     await answer("biz_1", ASK);
     expect(model.requests[0]!.system).toContain("the owner of a small business in Ghana");
+  });
+
+  it("reports a withheld answer to the operator, and only then", async () => {
+    const onWithheld = vi.fn();
+    const model = new FakeModel([reply("GHS 1.00"), reply("GHS 2.00"), reply("I don't know.")]);
+    const answer = createAnswerQuestion({ model, data: fakeAgentData().data, businessName: async () => null, onWithheld });
+
+    await answer("biz_1", ASK);
+    expect(onWithheld).toHaveBeenCalledExactlyOnceWith({
+      businessId: "biz_1",
+      unsupportedFigures: ["GHS 2.00"],
+      corrections: 1,
+    });
+    await answer("biz_1", ASK);
+    expect(onWithheld).toHaveBeenCalledTimes(1);
   });
 
   it("lets the agent greet a business whose name has a number in it", async () => {

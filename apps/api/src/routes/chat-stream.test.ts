@@ -77,6 +77,27 @@ describe("POST /v1/chat/stream", () => {
     expect(answer).toMatchObject({ type: "answer", stopReason: "max_tokens", answer: FALLBACK_ANSWERS.max_tokens });
   });
 
+  it("streams only the corrected answer, never the draft that failed the check", async () => {
+    const { app } = apiWithAgent([
+      toolCall("t1", "get_revenue", { period: "today" }),
+      reply("You made GHS 9,999.00 today."),
+      reply("You made GHS 330.00 today."),
+    ]);
+    const response = await ask(app);
+    expect(events(response.text).map((event) => event.type)).toEqual(["tool-call", "tool-result", "answer"]);
+    expect(events(response.text).at(-1)).toMatchObject({ answer: "You made GHS 330.00 today.", stopReason: "answered" });
+    expect(response.text).not.toContain("9,999");
+  });
+
+  it("streams the fixed explanation when the correction fails too", async () => {
+    const { app } = apiWithAgent([reply("GHS 9,999.00"), reply("GHS 9,999.00")]);
+    const response = await ask(app);
+    expect(events(response.text)).toEqual([
+      expect.objectContaining({ type: "answer", stopReason: "ungrounded", answer: FALLBACK_ANSWERS.ungrounded }),
+    ]);
+    expect(response.text).not.toContain("9,999");
+  });
+
   it("only ever reads the caller's own business", async () => {
     const { app, books } = apiWithAgent([
       toolCall("t1", "get_revenue", { period: "today" }),
