@@ -1,5 +1,6 @@
-import { spellOutToDigits } from "./number-words.js";
+import { dateMatchers } from "./date-figures.js";
 import { moneyMatchers } from "./money-figures.js";
+import { spellOutToDigits } from "./number-words.js";
 
 /**
  * Finds every figure an answer states, so each can be checked against what the tools returned.
@@ -11,7 +12,11 @@ import { moneyMatchers } from "./money-figures.js";
 /** What a figure says, independent of how it was written: "GHS 1,250" and "1250 cedis" are equal. */
 export type FigureValue =
   /** `pesewas` is null when the amount is not a whole number of pesewas, which no book holds. */
-  { readonly kind: "money"; readonly pesewas: number | null };
+  | { readonly kind: "money"; readonly pesewas: number | null }
+  /** A calendar date; null for a part that was left out. Not checked to exist. */
+  | { readonly kind: "date"; readonly year: number | null; readonly month: number; readonly day: number | null }
+  /** A time of day in Ghana, to the minute. */
+  | { readonly kind: "time"; readonly minuteOfDay: number };
 
 export type Figure = FigureValue & {
   /** As written in the normalized text, for telling the model what was wrong. */
@@ -30,7 +35,7 @@ export interface FigureMatcher {
  * Tried in order, each on what the ones before left over: the most specific forms come first, so
  * the 250 in "GHS 250" is never also read as a count.
  */
-const MATCHERS: readonly FigureMatcher[] = [...moneyMatchers];
+const MATCHERS: readonly FigureMatcher[] = [...moneyMatchers, ...dateMatchers];
 
 /**
  * Stands in for text already read. Not a letter, digit, space or punctuation, so nothing can
