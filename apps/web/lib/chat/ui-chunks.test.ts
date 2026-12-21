@@ -64,6 +64,7 @@ describe("toUIChunks", () => {
     ["max_tokens", "length"],
     ["refused", "content-filter"],
     ["max_steps", "other"],
+    ["ungrounded", "content-filter"],
   ] as const)("finishes a %s answer with %s", (stopReason, finishReason) => {
     expect(toUIChunks({ ...ANSWER, stopReason }, "a1").at(-1)).toEqual({ type: "finish", finishReason });
   });
@@ -149,6 +150,12 @@ describe("pipeChatEvents with the AI SDK", () => {
       }),
       expect.objectContaining({ type: "text", text: "You made GHS 330.00 today.", state: "done" }),
     ]);
+  });
+
+  it("shows the explanation when an answer was withheld", async () => {
+    const withheld = { ...ANSWER, stopReason: "ungrounded", answer: "I could not match every figure to your books." } as const;
+    const message = await assemble(TOOL_CALL, TOOL_OK, withheld);
+    expect(message?.parts.at(-1)).toEqual(expect.objectContaining({ type: "text", text: withheld.answer, state: "done" }));
   });
 
   it("marks a failed tool card with its error code", async () => {

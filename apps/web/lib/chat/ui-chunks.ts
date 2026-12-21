@@ -22,6 +22,7 @@ const FINISH_REASONS: Readonly<Record<StopReason, FinishReason>> = {
   max_tokens: "length",
   refused: "content-filter",
   max_steps: "other",
+  ungrounded: "content-filter",
 };
 
 /** Anything that accepts UI chunks; the AI SDK's stream writer, or an array in tests. */

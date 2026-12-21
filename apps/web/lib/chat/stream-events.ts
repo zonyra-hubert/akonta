@@ -18,7 +18,8 @@ export const chatToolCallSchema = z.discriminatedUnion("ok", [
 
 export type ChatToolCall = z.infer<typeof chatToolCallSchema>;
 
-export const chatStopReasonSchema = z.enum(["answered", "max_steps", "max_tokens", "refused"]);
+/** `ungrounded`: the agent stated a figure the books do not back up, so the API withheld its answer. */
+export const chatStopReasonSchema = z.enum(["answered", "max_steps", "max_tokens", "refused", "ungrounded"]);
 
 export const chatStreamEventSchema = z.union([
   z.object({ type: z.literal("tool-call"), ...toolCallFields }),
