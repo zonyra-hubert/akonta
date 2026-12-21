@@ -105,6 +105,11 @@ describe("createAnswerQuestion", () => {
     expect(model.requests[0]!.system).toContain("the owner of a small business in Ghana");
   });
 
+  it("lets the agent greet a business whose name has a number in it", async () => {
+    const { answer } = setup([reply("Hello, Shop 24! Ask me about your sales.")], "Shop 24");
+    expect((await answer("biz_1", ASK)).answer).toBe("Hello, Shop 24! Ask me about your sales.");
+  });
+
   it("shows failed tool calls with their code and message only", async () => {
     const { answer } = setup([toolCall("t1", "get_revenue", { period: "fortnight" }), reply("Sorry.")]);
     const [call] = (await answer("biz_1", ASK)).toolCalls;

@@ -239,6 +239,13 @@ describe("runAgent guardrail", () => {
     expect(await run()).toMatchObject({ stopReason: "answered", answer: "There is no payment of GHS 750.00." });
   });
 
+  it("lets the answer repeat a name the server vouches for, but not its digits alone", async () => {
+    const names = ["Shop  24"];
+    expect((await setup([says("Hello, Shop 24!")], { ...strict, names }).run()).stopReason).toBe("answered");
+    expect((await setup([says("You made 24 sales.")], { ...strict, names }).run()).stopReason).toBe("ungrounded");
+    expect((await setup([says("Hello, Shop 24!")], strict).run()).stopReason).toBe("ungrounded");
+  });
+
   it("leaves refusals and cut-off replies to their own stop reasons", async () => {
     expect((await setup([says("GHS 9", "max_tokens")]).run()).stopReason).toBe("max_tokens");
     expect((await setup([says("Not GHS 9", "refusal")]).run()).stopReason).toBe("refused");

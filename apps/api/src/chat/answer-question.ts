@@ -120,11 +120,13 @@ export function createAnswerQuestion({
 }: AnswerQuestionDependencies): AnswerQuestion {
   return async (businessId, request, options = {}) => {
     const runAt = now();
+    const name = await businessName(businessId);
     const result = await runAgent({
       model,
       toolbox,
       context: { businessId, now: runAt, data },
-      system: buildSystemPrompt({ now: runAt, businessName: (await businessName(businessId)) ?? undefined }),
+      system: buildSystemPrompt({ now: runAt, businessName: name ?? undefined }),
+      ...(name !== null && { names: [name] }),
       messages: request.messages,
       ...(limits && { limits }),
       ...(options.signal && { signal: options.signal }),

@@ -50,10 +50,11 @@ export const CONSUMED = "\uFFFC";
 
 /**
  * Puts text in the one form the readers expect: compatibility characters unified (full-width
- * digits, non-breaking spaces, "½"), Markdown emphasis dropped and number words as digits.
+ * digits, non-breaking spaces, "½"), Markdown emphasis dropped, runs of spaces collapsed (as the
+ * prompt does to names) and number words as digits.
  */
 export function normalizeText(text: string): string {
-  return spellOutToDigits(text.normalize("NFKC").replace(/[*`]/g, ""));
+  return spellOutToDigits(text.normalize("NFKC").replace(/[*`]/g, "").replace(/[^\S\n]+/g, " "));
 }
 
 /** Every figure in `text`, in reading order. Expects text from {@link normalizeText}. */

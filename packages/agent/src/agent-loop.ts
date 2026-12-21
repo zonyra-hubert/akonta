@@ -27,6 +27,11 @@ export interface RunAgentInput {
   readonly system: string;
   /** The conversation so far. Must end with the owner's question. */
   readonly messages: readonly ConversationMessage[];
+  /**
+   * Names the server put in the system prompt, such as the business's own, that the answer may
+   * repeat even though they contain digits ("Shop 24").
+   */
+  readonly names?: readonly string[];
   readonly limits?: Partial<AgentLimits>;
   /** Aborted when the caller stops waiting; cancels the model call in flight. */
   readonly signal?: AbortSignal;
@@ -194,11 +199,12 @@ async function loop(input: RunAgentInput, limits: AgentLimits, deadline: Deadlin
  * Checks an answer against this run's tool calls only. Figures from earlier turns do not count:
  * the conversation comes from the client, which could have written the assistant's lines itself.
  */
-function checkAgainstTools(answer: string, { context, messages }: RunAgentInput, toolCalls: readonly AgentToolCall[]) {
+function checkAgainstTools(answer: string, { context, messages, names }: RunAgentInput, toolCalls: readonly AgentToolCall[]) {
   const question = messages.at(-1)?.content ?? "";
   const evidence = collectEvidence({
     toolCalls,
     now: context.now,
+    ...(names && { names }),
     question: typeof question === "string" ? question : textOf(question),
   });
   return checkAnswer(answer, evidence);
