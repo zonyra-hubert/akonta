@@ -135,6 +135,7 @@ The answer comes back with every tool the agent called and what it returned, so 
 
 - **Bounded.** Each answer gets at most `AGENT_MAX_STEPS` model calls (default 6) and `AGENT_TIMEOUT_MS` (default 45 s); one model call gets 30 s and one tool 5 s. A slow tool becomes an error the model must own up to; a slow run answers `504 CHAT_TIMEOUT`. Closing the request cancels the run.
 - **Text in, tools rebuilt.** Clients send text only; tool calls are re-run on the server every time, so no one can hand the agent a made-up tool result. The business comes from the session, never from the conversation.
+- **No made-up figures.** Before an answer is sent, every amount, count, date and time in it is matched against what the tools returned for that question. If one does not match, the agent gets one chance to correct itself; after that the owner reads "I could not match every figure in my answer to your books, so I won't guess" (`stopReason: "ungrounded"`). Sums and percentages the model worked out itself count as made up. See [the guardrail](./packages/agent/README.md#the-guardrail) for what it catches and what it cannot.
 - **No half answers.** If the agent runs out of steps or is cut off mid-reply, the owner gets a fixed "try a simpler question" instead of a partial figure.
 
 Signed-in owners chat on the dashboard's **Ask** page (`/dashboard/chat`). It uses the Vercel AI SDK's `useChat`, talking to the web app's own `POST /api/chat`, which relays `POST /v1/chat/stream` from the API:
