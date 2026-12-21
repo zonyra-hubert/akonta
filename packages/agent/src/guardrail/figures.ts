@@ -1,5 +1,6 @@
 import { dateMatchers } from "./date-figures.js";
 import { moneyMatchers } from "./money-figures.js";
+import { numberMatchers } from "./number-figures.js";
 import { spellOutToDigits } from "./number-words.js";
 
 /**
@@ -16,7 +17,11 @@ export type FigureValue =
   /** A calendar date; null for a part that was left out. Not checked to exist. */
   | { readonly kind: "date"; readonly year: number | null; readonly month: number; readonly day: number | null }
   /** A time of day in Ghana, to the minute. */
-  | { readonly kind: "time"; readonly minuteOfDay: number };
+  | { readonly kind: "time"; readonly minuteOfDay: number }
+  /** A plain number: a count, a number of days, a year. */
+  | { readonly kind: "number"; readonly value: number; readonly looksLikeMoney: boolean }
+  /** A form no tool returns as a figure. */
+  | { readonly kind: "other"; readonly what: "currency" | "percentage" | "reference" | "numeral" };
 
 export type Figure = FigureValue & {
   /** As written in the normalized text, for telling the model what was wrong. */
@@ -35,7 +40,7 @@ export interface FigureMatcher {
  * Tried in order, each on what the ones before left over: the most specific forms come first, so
  * the 250 in "GHS 250" is never also read as a count.
  */
-const MATCHERS: readonly FigureMatcher[] = [...moneyMatchers, ...dateMatchers];
+const MATCHERS: readonly FigureMatcher[] = [...moneyMatchers, ...dateMatchers, ...numberMatchers];
 
 /**
  * Stands in for text already read. Not a letter, digit, space or punctuation, so nothing can
@@ -54,7 +59,7 @@ export function normalizeText(text: string): string {
 /** Every figure in `text`, in reading order. Expects text from {@link normalizeText}. */
 export function extractFigures(text: string): Figure[] {
   const figures: Figure[] = [];
-  let remaining = text;
+  let remaining = blankListMarkers(text);
   for (const { pattern, read } of MATCHERS) {
     for (const match of remaining.matchAll(pattern)) {
       const values = read(match);
@@ -64,4 +69,18 @@ export function extractFigures(text: string): Figure[] {
     remaining = remaining.replace(pattern, (written) => CONSUMED.repeat(written.length));
   }
   return figures.sort((a, b) => a.index - b.index);
+}
+
+/**
+ * Blanks the "1.", "2."... of a numbered list, which number the lines and claim nothing. Only
+ * markers that count up from 1 qualify, so "500. " at the start of a line is still a figure.
+ */
+function blankListMarkers(text: string): string {
+  let expected = 1;
+  return text.replace(/^([ \t]*)(\d{1,2})[.)](?=\s)/gm, (marker: string, _indent: string, digits: string) => {
+    const number = Number(digits);
+    if (number !== 1 && number !== expected) return marker;
+    expected = number + 1;
+    return CONSUMED.repeat(marker.length);
+  });
 }
