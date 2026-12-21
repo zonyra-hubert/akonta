@@ -98,6 +98,8 @@ export const FALLBACK_ANSWERS: Readonly<Record<Exclude<AgentStopReason, "answere
   max_steps: "I could not finish working that out. Try asking a simpler or more specific question.",
   max_tokens: "My answer was cut short. Try asking about one thing at a time.",
   refused: "I can't help with that. Ask me about your sales, payments or invoices.",
+  ungrounded:
+    "I could not match every figure in my answer to your books, so I won't guess. Try asking again, or about one thing at a time.",
   empty: "I don't have an answer for that. Try asking about your sales, payments or invoices.",
 };
 
@@ -141,7 +143,8 @@ export function createAnswerQuestion({
 
 /**
  * The model's text when it answered; otherwise a fixed explanation. A reply cut off mid-sentence
- * or left unfinished after tool calls could state a half-worked-out figure, so it is not shown.
+ * or left unfinished after tool calls could state a half-worked-out figure, and an ungrounded one
+ * states a made-up figure, so none of them are shown.
  */
 function answerText(stopReason: AgentStopReason, answer: string): string {
   if (stopReason !== "answered") return FALLBACK_ANSWERS[stopReason];

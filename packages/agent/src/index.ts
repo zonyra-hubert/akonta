@@ -97,3 +97,5 @@ export {
   type AnthropicModelOptions,
   type ModelErrorCode,
 } from "./anthropic-model.js";
+export { checkAnswer, type AnswerCheck } from "./guardrail/check-answer.js";
+export { collectEvidence, type Evidence, type EvidenceInput } from "./guardrail/evidence.js";

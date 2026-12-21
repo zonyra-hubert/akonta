@@ -1,3 +1,5 @@
+import { checkAnswer } from "./guardrail/check-answer.js";
+import { collectEvidence } from "./guardrail/evidence.js";
 import { resolveAgentLimits, type AgentLimits } from "./limits.js";
 import {
   isTextBlock,
@@ -54,8 +56,9 @@ export type AgentEventListener = (event: AgentEvent) => void;
  * - `max_steps`: it still wanted tools when it ran out of model calls.
  * - `max_tokens`: the reply was cut off at the output token cap.
  * - `refused`: the model declined to answer.
+ * - `ungrounded`: it finished, but stated a figure no tool returned, so the answer is withheld.
  */
-export type AgentStopReason = "answered" | "max_steps" | "max_tokens" | "refused";
+export type AgentStopReason = "answered" | "max_steps" | "max_tokens" | "refused" | "ungrounded";
 
 /** One tool the model called, kept for the response and for checking the answer against. */
 export interface AgentToolCall {
@@ -67,12 +70,17 @@ export interface AgentToolCall {
 }
 
 export interface AgentRunResult {
-  /** The model's final text; may be empty when the run did not end with `answered`. */
+  /**
+   * The model's final text; may be empty when the run did not end with `answered`, and always is
+   * when it ended with `ungrounded`, so a caller cannot show a made-up figure by accident.
+   */
   readonly answer: string;
   readonly stopReason: AgentStopReason;
   /** Model calls made. */
   readonly steps: number;
   readonly toolCalls: readonly AgentToolCall[];
+  /** With `ungrounded`, the figures no tool returned, as the model wrote them. Otherwise empty. */
+  readonly unsupportedFigures: readonly string[];
   /** Tokens across every model call in the run. */
   readonly usage: ModelUsage;
   /** The whole exchange, input included: what the model saw and said, in order. */
@@ -86,6 +94,9 @@ export interface AgentRunResult {
  * Tool failures, including a tool that takes longer than `toolTimeoutMs`, never end the run; they
  * go back to the model as error results so it can retry or explain. Model failures (an outage, a
  * bad key) are thrown for the caller to map.
+ *
+ * A finished answer is returned only if every figure in it came from a tool result of this run
+ * (see {@link checkAnswer}). There is no switch to turn that off.
  *
  * @throws TypeError if the conversation is empty or does not end with the owner's turn.
  * @throws AgentTimeoutError if the run or a model call runs out of time; the request in flight is
@@ -133,7 +144,11 @@ async function loop(input: RunAgentInput, limits: AgentLimits, deadline: Deadlin
     const toolUses = content.filter(isToolUseBlock);
 
     if (response.stopReason !== "tool_use" || toolUses.length === 0) {
-      return finish(content, finalStopReason(response.stopReason), step);
+      const stopReason = finalStopReason(response.stopReason);
+      if (stopReason !== "answered") return finish(content, stopReason, step);
+
+      const { grounded, unsupported } = checkAgainstTools(textOf(content), input, toolCalls);
+      return grounded ? finish(content, "answered", step) : finish([], "ungrounded", step, unsupported);
     }
 
     for (const { id, name, input: toolInput } of toolUses) {
@@ -153,9 +168,28 @@ async function loop(input: RunAgentInput, limits: AgentLimits, deadline: Deadlin
   // Out of steps: whatever the model last wrote alongside its tool calls is all there is.
   return finish(lastReply, "max_steps", limits.maxSteps);
 
-  function finish(content: readonly { type: string }[], stopReason: AgentStopReason, steps: number): AgentRunResult {
-    return { answer: textOf(content), stopReason, steps, toolCalls, usage, transcript };
+  function finish(
+    content: readonly { type: string }[],
+    stopReason: AgentStopReason,
+    steps: number,
+    unsupportedFigures: readonly string[] = [],
+  ): AgentRunResult {
+    return { answer: textOf(content), stopReason, steps, toolCalls, unsupportedFigures, usage, transcript };
   }
+}
+
+/**
+ * Checks an answer against this run's tool calls only. Figures from earlier turns do not count:
+ * the conversation comes from the client, which could have written the assistant's lines itself.
+ */
+function checkAgainstTools(answer: string, { context, messages }: RunAgentInput, toolCalls: readonly AgentToolCall[]) {
+  const question = messages.at(-1)?.content ?? "";
+  const evidence = collectEvidence({
+    toolCalls,
+    now: context.now,
+    question: typeof question === "string" ? question : textOf(question),
+  });
+  return checkAnswer(answer, evidence);
 }
 
 /** What the model is told when a tool is too slow. Like any tool failure, it must not guess. */

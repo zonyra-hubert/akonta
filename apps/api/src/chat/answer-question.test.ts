@@ -133,6 +133,14 @@ describe("createAnswerQuestion", () => {
     expect((await answer("biz_1", ASK)).answer).toBe(FALLBACK_ANSWERS.refused);
   });
 
+  it("replaces an answer with a made-up figure, keeping the tool calls", async () => {
+    const { answer } = setup([toolCall("t1", "get_revenue", { period: "today" }), reply("You made GHS 9,999.00 today.")]);
+    const result = await answer("biz_1", ASK);
+    expect(result).toMatchObject({ stopReason: "ungrounded", answer: FALLBACK_ANSWERS.ungrounded });
+    expect(result.toolCalls).toHaveLength(1);
+    expect(JSON.stringify(result)).not.toContain("9,999");
+  });
+
   it("never returns an empty answer", async () => {
     const { answer } = setup([reply("   ")]);
     expect((await answer("biz_1", ASK)).answer).toBe(FALLBACK_ANSWERS.empty);

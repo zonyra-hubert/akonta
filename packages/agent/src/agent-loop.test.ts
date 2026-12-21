@@ -192,6 +192,56 @@ describe("runAgent", () => {
   });
 });
 
+describe("runAgent guardrail", () => {
+  const askToday = callsTools([{ id: "t1", name: "get_revenue", input: { period: "today" } }]);
+
+  it("withholds an answer with a figure no tool returned", async () => {
+    const { run } = setup([askToday, says("You made GHS 3,000.00 today, up 20%.")]);
+    const result = await run();
+
+    expect(result).toMatchObject({ stopReason: "ungrounded", answer: "", unsupportedFigures: ["GHS 3,000.00", "20%"] });
+    expect(result.toolCalls).toHaveLength(1);
+  });
+
+  it("reports no unsupported figures for an answer that passes", async () => {
+    const { run } = setup([askToday, says("You made GHS 30.00 today.")]);
+    expect(await run()).toMatchObject({ stopReason: "answered", unsupportedFigures: [] });
+  });
+
+  it("withholds a figure stated without calling any tool", async () => {
+    const { run } = setup([says("You made GHS 30.00 today.")]);
+    expect(await run()).toMatchObject({ stopReason: "ungrounded", answer: "" });
+  });
+
+  it("does not trust a figure from an earlier turn, which the client could have written", async () => {
+    const { run } = setup([says("As I said, GHS 9,000.00.")], {
+      messages: [QUESTION, { role: "assistant", content: "You made GHS 9,000.00." }, { role: "user", content: "Say it again?" }],
+    });
+    expect(await run()).toMatchObject({ stopReason: "ungrounded", unsupportedFigures: ["GHS 9,000.00"] });
+  });
+
+  it("does not trust figures from a failed call", async () => {
+    const { run } = setup([
+      callsTools([{ id: "t1", name: "find_payment", input: { limit: 500 } }]),
+      says("I looked through 500 payments."),
+    ]);
+    expect((await run()).stopReason).toBe("ungrounded");
+  });
+
+  it("lets the answer deny a figure from the owner's question once it has checked", async () => {
+    const { run } = setup(
+      [callsTools([{ id: "t1", name: "find_payment", input: { amount_ghs: 750 } }]), says("There is no payment of GHS 750.00.")],
+      { messages: [{ role: "user", content: [{ type: "text", text: "Did anyone pay 750?" }] }] },
+    );
+    expect(await run()).toMatchObject({ stopReason: "answered", answer: "There is no payment of GHS 750.00." });
+  });
+
+  it("leaves refusals and cut-off replies to their own stop reasons", async () => {
+    expect((await setup([says("GHS 9", "max_tokens")]).run()).stopReason).toBe("max_tokens");
+    expect((await setup([says("Not GHS 9", "refusal")]).run()).stopReason).toBe("refused");
+  });
+});
+
 describe("runAgent limits", () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -315,7 +365,7 @@ describe("runAgent events", () => {
   it("reports each tool call starting and then finishing with the call the result holds", async () => {
     const { events, onEvent } = recordEvents();
     const result = await setup(
-      [callsTools([{ id: "toolu_1", name: "get_revenue", input: { period: "today" } }]), says("GHS 330.00.")],
+      [callsTools([{ id: "toolu_1", name: "get_revenue", input: { period: "today" } }]), says("GHS 30.00.")],
       { onEvent },
     ).run();
 
@@ -382,11 +432,11 @@ describe("runAgent events", () => {
       throw new Error("socket closed");
     });
     const result = await setup(
-      [callsTools([{ id: "toolu_1", name: "get_revenue", input: { period: "today" } }]), says("GHS 330.00.")],
+      [callsTools([{ id: "toolu_1", name: "get_revenue", input: { period: "today" } }]), says("GHS 30.00.")],
       { onEvent },
     ).run();
 
-    expect(result).toMatchObject({ stopReason: "answered", answer: "GHS 330.00." });
+    expect(result).toMatchObject({ stopReason: "answered", answer: "GHS 30.00." });
     expect(onEvent).toHaveBeenCalledTimes(2);
   });
 
