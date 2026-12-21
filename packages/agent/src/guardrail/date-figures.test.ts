@@ -18,6 +18,7 @@ describe("reading dates", () => {
     ["Friday 18 December", "?-12-18"],
     ["December 18, 2026", "2026-12-18"],
     ["Dec 3rd", "?-12-3"],
+    ["Dec. 3", "?-12-3"],
     ["December 2026", "2026-12-?"],
     ["5 May", "?-5-5"],
     ["18/12/2026", "2026-12-18"],
@@ -34,6 +35,11 @@ describe("reading dates", () => {
     ["December 1 - December 18, 2026", ["?-12-1", "2026-12-18"]],
   ])("reads both ends of %j", (text, expected) => {
     expect(read(`From ${text}.`)).toEqual(expected);
+  });
+
+  it("leaves the full stop after a date to the sentence", () => {
+    expect(extractFigures("It was due 18 December.")[0]!.text).toBe("18 December");
+    expect(extractFigures("It came at 2:30 pm.")[0]!.text).toBe("2:30 pm");
   });
 
   it("does not take the verb may for a month", () => {

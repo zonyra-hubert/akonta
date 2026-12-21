@@ -8,8 +8,8 @@ import { WORD_START } from "./numerals.js";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
-/** Capitalized only, so "may 5 customers" is not the 5th of May. */
-const MONTH = String.raw`(?<month>Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?`;
+/** Capitalized only, so "may 5 customers" is not the 5th of May. Takes the dot of "Dec. 18", not a full stop. */
+const MONTH = String.raw`(?<month>Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?:\.(?=\s+\d))?`;
 const ORDINAL = "(?:st|nd|rd|th)?";
 const TO = String.raw`\s*(?:-|–|—|to|and|until|through)\s*`;
 const YEAR = String.raw`(?:,?\s+(?<year>\d{4})(?!\d))?`;
@@ -50,7 +50,7 @@ const slashed: FigureMatcher = {
 /** "14:30", "2:30 pm", "8am". */
 const timeOfDay: FigureMatcher = {
   pattern: new RegExp(
-    String.raw`(?<![\p{L}\p{N}:.,])(?:(?<hour>\d{1,2}):(?<minute>\d{2})(?::\d{2})?(?:\s?(?<half>[ap])\.?m\b\.?)?|(?<bareHour>\d{1,2})\s?(?<bareHalf>[ap])\.?m\b\.?)(?![\p{N}:])`,
+    String.raw`(?<![\p{L}\p{N}:.,])(?:(?<hour>\d{1,2}):(?<minute>\d{2})(?::\d{2})?(?:\s?(?<half>[ap])\.?m\b)?|(?<bareHour>\d{1,2})\s?(?<bareHalf>[ap])\.?m\b)(?![\p{N}:])`,
     "giu",
   ),
   read: ({ groups }) => [
