@@ -25,6 +25,8 @@ describe("resolveAgentLimits", () => {
     ["timeoutMs", 50],
     ["toolTimeoutMs", 60_001],
     ["maxTokens", 10],
+    ["maxCorrections", -1],
+    ["maxCorrections", 4],
   ] as const)("rejects %s = %s", (field, value) => {
     expect(() => resolveAgentLimits({ [field]: value })).toThrow(ZodError);
   });

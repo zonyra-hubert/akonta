@@ -1,4 +1,5 @@
 import { checkAnswer } from "./guardrail/check-answer.js";
+import { correctionRequest } from "./guardrail/correction.js";
 import { collectEvidence } from "./guardrail/evidence.js";
 import { resolveAgentLimits, type AgentLimits } from "./limits.js";
 import {
@@ -81,6 +82,8 @@ export interface AgentRunResult {
   readonly toolCalls: readonly AgentToolCall[];
   /** With `ungrounded`, the figures no tool returned, as the model wrote them. Otherwise empty. */
   readonly unsupportedFigures: readonly string[];
+  /** Times the model was sent back to rewrite an answer that failed the check. */
+  readonly corrections: number;
   /** Tokens across every model call in the run. */
   readonly usage: ModelUsage;
   /** The whole exchange, input included: what the model saw and said, in order. */
@@ -96,7 +99,8 @@ export interface AgentRunResult {
  * bad key) are thrown for the caller to map.
  *
  * A finished answer is returned only if every figure in it came from a tool result of this run
- * (see {@link checkAnswer}). There is no switch to turn that off.
+ * (see {@link checkAnswer}). There is no switch to turn that off. The model gets
+ * `maxCorrections` chances to rewrite an answer that fails, then it is withheld.
  *
  * @throws TypeError if the conversation is empty or does not end with the owner's turn.
  * @throws AgentTimeoutError if the run or a model call runs out of time; the request in flight is
@@ -122,6 +126,7 @@ async function loop(input: RunAgentInput, limits: AgentLimits, deadline: Deadlin
   const transcript: ConversationMessage[] = [...input.messages];
   const toolCalls: AgentToolCall[] = [];
   const usage = { inputTokens: 0, outputTokens: 0 };
+  let corrections = 0;
   let lastReply: readonly (TextBlock | ToolUseBlock)[] = [];
 
   for (let step = 1; step <= limits.maxSteps; step++) {
@@ -148,7 +153,14 @@ async function loop(input: RunAgentInput, limits: AgentLimits, deadline: Deadlin
       if (stopReason !== "answered") return finish(content, stopReason, step);
 
       const { grounded, unsupported } = checkAgainstTools(textOf(content), input, toolCalls);
-      return grounded ? finish(content, "answered", step) : finish([], "ungrounded", step, unsupported);
+      if (grounded) return finish(content, "answered", step);
+
+      // A tool request left hanging must be followed by its result, so such a reply cannot be corrected.
+      const canCorrect = corrections < limits.maxCorrections && step < limits.maxSteps && toolUses.length === 0;
+      if (!canCorrect) return finish([], "ungrounded", step, unsupported);
+      corrections += 1;
+      transcript.push(correctionRequest(unsupported));
+      continue;
     }
 
     for (const { id, name, input: toolInput } of toolUses) {
@@ -174,7 +186,7 @@ async function loop(input: RunAgentInput, limits: AgentLimits, deadline: Deadlin
     steps: number,
     unsupportedFigures: readonly string[] = [],
   ): AgentRunResult {
-    return { answer: textOf(content), stopReason, steps, toolCalls, unsupportedFigures, usage, transcript };
+    return { answer: textOf(content), stopReason, steps, toolCalls, unsupportedFigures, corrections, usage, transcript };
   }
 }
 

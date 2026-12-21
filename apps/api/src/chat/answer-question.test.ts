@@ -134,7 +134,7 @@ describe("createAnswerQuestion", () => {
   });
 
   it("replaces an answer with a made-up figure, keeping the tool calls", async () => {
-    const { answer } = setup([toolCall("t1", "get_revenue", { period: "today" }), reply("You made GHS 9,999.00 today.")]);
+    const { answer } = setup([toolCall("t1", "get_revenue", { period: "today" }), reply("You made GHS 9,999.00 today."), reply("It was GHS 9,999.50.")]);
     const result = await answer("biz_1", ASK);
     expect(result).toMatchObject({ stopReason: "ungrounded", answer: FALLBACK_ANSWERS.ungrounded });
     expect(result.toolCalls).toHaveLength(1);

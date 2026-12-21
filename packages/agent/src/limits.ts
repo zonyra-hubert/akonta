@@ -19,6 +19,11 @@ export interface AgentLimits {
   readonly toolTimeoutMs: number;
   /** Output tokens the model may write per call. */
   readonly maxTokens: number;
+  /**
+   * Times the model may rewrite an answer that stated a figure no tool returned, before the
+   * answer is withheld. Each rewrite is a model call, so it also counts towards `maxSteps`.
+   */
+  readonly maxCorrections: number;
 }
 
 export const DEFAULT_AGENT_LIMITS: AgentLimits = Object.freeze({
@@ -27,6 +32,7 @@ export const DEFAULT_AGENT_LIMITS: AgentLimits = Object.freeze({
   modelTimeoutMs: 30_000,
   toolTimeoutMs: 5_000,
   maxTokens: 1_024,
+  maxCorrections: 1,
 });
 
 const milliseconds = (max: number) => z.number().int().min(100).max(max);
@@ -42,6 +48,7 @@ export const agentLimitsSchema = z
     modelTimeoutMs: milliseconds(300_000),
     toolTimeoutMs: milliseconds(60_000),
     maxTokens: z.number().int().min(64).max(8_192),
+    maxCorrections: z.number().int().min(0).max(3),
   })
   .partial()
   .strict()

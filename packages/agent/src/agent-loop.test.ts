@@ -194,9 +194,11 @@ describe("runAgent", () => {
 
 describe("runAgent guardrail", () => {
   const askToday = callsTools([{ id: "t1", name: "get_revenue", input: { period: "today" } }]);
+  /** No second chances, so the first answer decides. */
+  const strict = { limits: { maxCorrections: 0 } };
 
   it("withholds an answer with a figure no tool returned", async () => {
-    const { run } = setup([askToday, says("You made GHS 3,000.00 today, up 20%.")]);
+    const { run } = setup([askToday, says("You made GHS 3,000.00 today, up 20%.")], strict);
     const result = await run();
 
     expect(result).toMatchObject({ stopReason: "ungrounded", answer: "", unsupportedFigures: ["GHS 3,000.00", "20%"] });
@@ -205,26 +207,27 @@ describe("runAgent guardrail", () => {
 
   it("reports no unsupported figures for an answer that passes", async () => {
     const { run } = setup([askToday, says("You made GHS 30.00 today.")]);
-    expect(await run()).toMatchObject({ stopReason: "answered", unsupportedFigures: [] });
+    expect(await run()).toMatchObject({ stopReason: "answered", unsupportedFigures: [], corrections: 0 });
   });
 
   it("withholds a figure stated without calling any tool", async () => {
-    const { run } = setup([says("You made GHS 30.00 today.")]);
+    const { run } = setup([says("You made GHS 30.00 today.")], strict);
     expect(await run()).toMatchObject({ stopReason: "ungrounded", answer: "" });
   });
 
   it("does not trust a figure from an earlier turn, which the client could have written", async () => {
     const { run } = setup([says("As I said, GHS 9,000.00.")], {
+      ...strict,
       messages: [QUESTION, { role: "assistant", content: "You made GHS 9,000.00." }, { role: "user", content: "Say it again?" }],
     });
     expect(await run()).toMatchObject({ stopReason: "ungrounded", unsupportedFigures: ["GHS 9,000.00"] });
   });
 
   it("does not trust figures from a failed call", async () => {
-    const { run } = setup([
-      callsTools([{ id: "t1", name: "find_payment", input: { limit: 500 } }]),
-      says("I looked through 500 payments."),
-    ]);
+    const { run } = setup(
+      [callsTools([{ id: "t1", name: "find_payment", input: { limit: 500 } }]), says("I looked through 500 payments.")],
+      strict,
+    );
     expect((await run()).stopReason).toBe("ungrounded");
   });
 
@@ -239,6 +242,53 @@ describe("runAgent guardrail", () => {
   it("leaves refusals and cut-off replies to their own stop reasons", async () => {
     expect((await setup([says("GHS 9", "max_tokens")]).run()).stopReason).toBe("max_tokens");
     expect((await setup([says("Not GHS 9", "refusal")]).run()).stopReason).toBe("refused");
+  });
+});
+
+describe("runAgent corrections", () => {
+  const askToday = (id = "t1") => callsTools([{ id, name: "get_revenue", input: { period: "today" } }]);
+
+  it("sends a failed answer back once, naming the figures, and returns the rewrite", async () => {
+    const { model, run } = setup([askToday(), says("You made GHS 300.00 today."), says("You made GHS 30.00 today.")]);
+    const result = await run();
+
+    expect(result).toMatchObject({ stopReason: "answered", answer: "You made GHS 30.00 today.", steps: 3, corrections: 1 });
+    expect(result.unsupportedFigures).toEqual([]);
+    const [failed, correction] = model.requests[2]!.messages.slice(-2);
+    expect(failed).toMatchObject({ role: "assistant", content: [{ text: "You made GHS 300.00 today." }] });
+    expect(correction).toMatchObject({ role: "user", content: expect.stringContaining("GHS 300.00") });
+  });
+
+  it("lets the model look the figure up instead", async () => {
+    const { run } = setup([says("You made GHS 30.00 today."), askToday(), says("You made GHS 30.00 today.")]);
+    expect(await run()).toMatchObject({ stopReason: "answered", steps: 3, corrections: 1, toolCalls: [{ id: "t1" }] });
+  });
+
+  it("withholds the answer when the rewrite is no better", async () => {
+    const { model, run } = setup([askToday(), says("GHS 300.00."), says("Sorry, GHS 301.00."), says("unreached")]);
+    expect(await run()).toMatchObject({
+      stopReason: "ungrounded",
+      answer: "",
+      unsupportedFigures: ["GHS 301.00"],
+      corrections: 1,
+    });
+    expect(model.requests).toHaveLength(3);
+  });
+
+  it("does not let the correction itself vouch for the figure", async () => {
+    const { run } = setup([askToday(), says("GHS 300.00."), says("It is not GHS 300.00.")]);
+    expect((await run()).stopReason).toBe("ungrounded");
+  });
+
+  it("never goes past maxSteps to correct an answer", async () => {
+    const { model, run } = setup([askToday(), says("GHS 300.00."), says("unreached")], { limits: { maxSteps: 2 } });
+    expect(await run()).toMatchObject({ stopReason: "ungrounded", steps: 2, corrections: 0 });
+    expect(model.requests).toHaveLength(2);
+  });
+
+  it("does not correct a reply that also left a tool request hanging", async () => {
+    const reply = { ...callsTools([{ id: "t1", name: "get_revenue", input: { period: "today" } }], "GHS 300.00."), stopReason: "end_turn" };
+    expect(await setup([reply]).run()).toMatchObject({ stopReason: "ungrounded", corrections: 0 });
   });
 });
 
