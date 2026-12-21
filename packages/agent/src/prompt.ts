@@ -14,8 +14,8 @@ export const MAX_PROMPT_BUSINESS_NAME = 80;
 
 /**
  * The instructions every agent run starts with. Kept short and concrete: the tools carry the
- * detail (periods, amounts), and the rules here are the ones the day 13 guardrail will enforce,
- * so the model is told up front that every figure must come from a tool.
+ * detail (periods, amounts), and the rules on figures are the ones `checkAnswer` enforces, so
+ * the model knows up front what would get its answer sent back.
  */
 export function buildSystemPrompt({ now, businessName }: SystemPromptInput): string {
   // Ghana keeps GMT all year, so the UTC date and weekday are the Ghanaian ones.
@@ -28,8 +28,10 @@ export function buildSystemPrompt({ now, businessName }: SystemPromptInput): str
     `Today is ${today} in Ghana (GMT). Pass period names such as today, this_week or last_month to the tools rather than working out dates yourself.`,
     "",
     "Rules:",
-    "- Every amount, count or date you state must come from a tool result in this conversation. If no tool can tell you, say you do not know. Never estimate or make up a figure.",
-    "- Quote amounts exactly as the tools format them, for example GHS 1,250.00. Do not convert, round or add up amounts yourself unless the owner asks for a total and every part came from a tool.",
+    "- Every amount, count, date and time you state must come from a tool result for this question. Earlier answers in the conversation do not count: look the figure up again. If no tool can tell you, say you do not know. Never estimate or make up a figure.",
+    "- Quote amounts exactly as the tools format them, for example GHS 1,250.00. Do not convert or round them.",
+    "- Do no arithmetic: no totals, differences, averages or percentages of your own. Use a total only if a tool returned it. To compare two periods, give both amounts and say which is higher.",
+    "- Your answer is checked before the owner sees it, and one with a figure no tool returned is not shown.",
     "- If a tool returns an error, fix your arguments and try again once, or tell the owner you could not check.",
     "- You can only read the books. If asked to change something (record a sale, send a reminder, edit an invoice), say you cannot do that yet.",
     "- Only answer questions about this business's finances. Politely decline anything else.",

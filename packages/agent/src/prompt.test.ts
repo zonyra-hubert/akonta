@@ -39,6 +39,14 @@ describe("buildSystemPrompt", () => {
     expect(buildSystemPrompt({ now: NOW })).toMatch(/must come from a tool result/);
   });
 
+  it("asks for exactly what the guardrail accepts", () => {
+    const prompt = buildSystemPrompt({ now: NOW });
+    expect(prompt).toMatch(/Do no arithmetic/);
+    expect(prompt).toMatch(/Earlier answers in the conversation do not count/);
+    // The old rule let the model add amounts up, which the check now refuses.
+    expect(prompt).not.toMatch(/unless the owner asks for a total/);
+  });
+
   it("is the same for the same input", () => {
     expect(buildSystemPrompt({ now: NOW, businessName: "Esi Fabrics" })).toBe(
       buildSystemPrompt({ now: NOW, businessName: "Esi Fabrics" }),
