@@ -1,3 +1,4 @@
+import { isDenialOfAskedFigure } from "./denials.js";
 import type { Evidence } from "./evidence.js";
 import { CONSUMED, extractFigures, normalizeText, type Figure } from "./figures.js";
 
@@ -17,6 +18,8 @@ export interface AnswerCheck {
  * does no arithmetic: a sum, a difference or a percentage the model worked out itself is
  * unsupported even when it is right, because nothing here could tell when it is wrong.
  *
+ * The one exception is denying a figure the owner asked about, see {@link isDenialOfAskedFigure}.
+ *
  * What it does not do is understand the sentence. A real figure given the wrong meaning, or a
  * false claim without a figure ("nobody owes you"), passes; the evals measure those.
  */
@@ -24,6 +27,7 @@ export function checkAnswer(answer: string, evidence: Evidence): AnswerCheck {
   const text = blankQuotes(normalizeText(answer), evidence.quotes);
   const unsupported = extractFigures(text)
     .filter((figure) => !isSupported(figure, evidence))
+    .filter((figure) => !(evidence.checkedBooks && isDenialOfAskedFigure(figure, text, evidence.asked)))
     .map((figure) => figure.text);
   return { grounded: unsupported.length === 0, unsupported: [...new Set(unsupported)] };
 }

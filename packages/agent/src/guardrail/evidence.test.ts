@@ -14,8 +14,15 @@ describe("collectEvidence", () => {
       days: new Set(["2026-12-18"]),
       minutesOfDay: new Set(),
       quotes: [],
+      asked: [],
       checkedBooks: false,
     });
+  });
+
+  it("keeps the question's figures apart from what the books say", () => {
+    const evidence = collectEvidence({ toolCalls: [], now: NOW, question: "Did Kofi pay GHS 500?" });
+    expect(evidence.asked).toMatchObject([{ kind: "money", pesewas: 50_000 }]);
+    expect(evidence.amounts).toEqual(new Set());
   });
 
   it("collects amounts, counts, dates and times by kind, however deep", () => {

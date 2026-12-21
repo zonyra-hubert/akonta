@@ -1,7 +1,7 @@
 import type { AgentToolCall } from "../agent-loop.js";
 import { moneySchema } from "../money.js";
 import { calendarDateSchema, isoDay } from "../periods.js";
-import { CONSUMED, extractFigures, normalizeText } from "./figures.js";
+import { CONSUMED, extractFigures, normalizeText, type Figure } from "./figures.js";
 
 /**
  * Everything an answer may state: the figures the tools returned in this run, kept apart by kind
@@ -21,6 +21,8 @@ export interface Evidence {
    * It may be quoted word for word, but its digits vouch for nothing else.
    */
   readonly quotes: readonly string[];
+  /** Figures in the owner's latest question. They prove nothing, but an answer may deny them. */
+  readonly asked: readonly Figure[];
   /** True once any tool succeeded, so the books were actually looked at. */
   readonly checkedBooks: boolean;
 }
@@ -31,6 +33,8 @@ export interface EvidenceInput {
   readonly now: Date;
   /** Names the server put in the prompt, such as the business's own. */
   readonly names?: readonly string[];
+  /** The owner's latest question. */
+  readonly question?: string;
 }
 
 const ISO_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
@@ -40,7 +44,7 @@ const ROLLING_PERIOD = /^last_(\d+)_days$/;
  * Collects the evidence of a run. Only validated output of successful calls counts. A tool's
  * input is the model's own words, so searching for "GHS 5,000" proves nothing about GHS 5,000.
  */
-export function collectEvidence({ toolCalls, now, names = [] }: EvidenceInput): Evidence {
+export function collectEvidence({ toolCalls, now, names = [], question = "" }: EvidenceInput): Evidence {
   const found = { amounts: new Set<number>(), numbers: new Set<number>(), days: new Set([isoDay(now)]), minutesOfDay: new Set<number>() };
   const texts = new Set<string>(names);
   let checkedBooks = false;
@@ -50,7 +54,7 @@ export function collectEvidence({ toolCalls, now, names = [] }: EvidenceInput): 
     checkedBooks = true;
     visit(result.output);
   }
-  return { ...found, quotes: quotable(texts), checkedBooks };
+  return { ...found, quotes: quotable(texts), asked: extractFigures(normalizeText(question)), checkedBooks };
 
   function visit(value: unknown): void {
     if (typeof value === "number") found.numbers.add(value);
