@@ -1,7 +1,9 @@
 import {
+  ALL_TOOLS,
   buildSystemPrompt,
   createToolbox,
   runAgent,
+  type ActionProposals,
   type AgentDataSource,
   type AgentEvent,
   type AgentLimits,
@@ -86,7 +88,13 @@ export interface AnswerQuestionDependencies {
   /** The business's display name for the prompt; null if unknown. */
   readonly businessName: (businessId: string) => Promise<string | null>;
   readonly limits?: Partial<AgentLimits>;
-  /** Defaults to the read-only toolbox. */
+  /**
+   * Where the agent's write tools store changes for the owner to approve. With it, the agent is
+   * offered create_invoice and send_reminder and told how approval works; without it, chat stays
+   * read-only.
+   */
+  readonly proposals?: ActionProposals;
+  /** Defaults to every tool with `proposals`, the read-only ones without. */
   readonly toolbox?: Toolbox;
   readonly now?: () => Date;
   /** Told when the guardrail withholds an answer, so operators can see how often it happens. */
@@ -125,7 +133,8 @@ export function createAnswerQuestion({
   data,
   businessName,
   limits,
-  toolbox = createToolbox(),
+  proposals,
+  toolbox = createToolbox(proposals ? ALL_TOOLS : undefined),
   now = () => new Date(),
   onWithheld,
 }: AnswerQuestionDependencies): AnswerQuestion {
@@ -135,8 +144,8 @@ export function createAnswerQuestion({
     const result = await runAgent({
       model,
       toolbox,
-      context: { businessId, now: runAt, data },
-      system: buildSystemPrompt({ now: runAt, businessName: name ?? undefined }),
+      context: { businessId, now: runAt, data, ...(proposals && { proposals }) },
+      system: buildSystemPrompt({ now: runAt, businessName: name ?? undefined, canProposeChanges: proposals !== undefined }),
       ...(name !== null && { names: [name] }),
       messages: request.messages,
       ...(limits && { limits }),

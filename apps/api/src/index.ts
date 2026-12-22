@@ -1,6 +1,7 @@
-import { PrismaAgentDataSource, createAnthropicModel, createToolbox } from "@akonta/agent";
+import { ALL_TOOLS, PrismaAgentDataSource, createAnthropicModel, createToolbox, type ActionProposals } from "@akonta/agent";
 import { disconnectPrisma, getPrisma, type PrismaClient } from "@akonta/db";
 import Anthropic from "@anthropic-ai/sdk";
+import { createActionProposals } from "./actions/action-proposals.js";
 import { PrismaActionStore } from "./actions/action-store.js";
 import { createAgentActions } from "./actions/agent-actions.js";
 import { createApp } from "./app.js";
@@ -58,18 +59,19 @@ const agentActions = createAgentActions({
 const eventQueue = createPaystackEventQueue({ connection: redisConnection(config.redisUrl) });
 
 /** The finance agent behind /v1/chat, or null (chat answers 503) without an Anthropic key. */
-function createChat(chat: ChatConfig | null, prisma: PrismaClient): AnswerQuestion | null {
+function createChat(chat: ChatConfig | null, prisma: PrismaClient, proposals: ActionProposals): AnswerQuestion | null {
   if (!chat) return null;
   // One SDK retry for a blip; the agent's own deadlines bound the total wait.
   const anthropic = new Anthropic({ apiKey: chat.anthropicApiKey, maxRetries: 1 });
   return createAnswerQuestion({
     model: createAnthropicModel({ messages: anthropic.messages, model: chat.model }),
     data: new PrismaAgentDataSource(prisma),
-    toolbox: createToolbox(undefined, {
+    // The agent may propose invoices and reminders; only /v1/actions carries them out.
+    proposals,
+    toolbox: createToolbox(ALL_TOOLS, {
       onError: (error, tool) => console.error(`Agent tool ${tool} failed`, error),
     }),
-    businessName: async (businessId) =>
-      (await prisma.business.findUnique({ where: { id: businessId }, select: { name: true } }))?.name ?? null,
+    businessName,
     limits: { maxSteps: chat.maxSteps, timeoutMs: chat.timeoutMs },
     // Counts only: the figures may be close to an owner's real ones, which do not belong in logs.
     onWithheld: ({ businessId, unsupportedFigures, corrections }) =>
@@ -95,7 +97,7 @@ const app = createApp({
     createInvoice,
     createPaymentLink,
     agentActions,
-    answerQuestion: createChat(config.chat, db),
+    answerQuestion: createChat(config.chat, db, createActionProposals({ store: actionStore })),
   },
   webhooks: {
     receivePaystackWebhook: createReceivePaystackWebhook({

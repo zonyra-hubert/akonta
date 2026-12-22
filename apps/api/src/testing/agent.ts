@@ -1,4 +1,12 @@
-import type { AgentDataSource, ModelClient, ModelRequest, ModelResponse } from "@akonta/agent";
+import type {
+  ActionProposal,
+  ActionProposals,
+  AgentDataSource,
+  ModelClient,
+  ModelRequest,
+  ModelResponse,
+  ProposedAction,
+} from "@akonta/agent";
 
 /** One scripted model reply, or a function of the request for failures and slow replies. */
 export type FakeTurn = ModelResponse | ((request: ModelRequest, signal: AbortSignal) => Promise<ModelResponse>);
@@ -56,4 +64,14 @@ export function fakeAgentData() {
     },
   };
   return { data, businessesAsked };
+}
+
+/** Keeps every proposal the agent makes, for tests to inspect. */
+export class InMemoryActionProposals implements ActionProposals {
+  readonly proposed: (ActionProposal & { readonly businessId: string })[] = [];
+
+  async propose(businessId: string, proposal: ActionProposal, now: Date): Promise<ProposedAction> {
+    this.proposed.push({ ...proposal, businessId });
+    return { id: `act_${this.proposed.length}`, expiresAt: new Date(now.getTime() + 15 * 60 * 1000) };
+  }
 }
