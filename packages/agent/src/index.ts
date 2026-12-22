@@ -63,6 +63,9 @@ export { cediAmountSchema, cedisToPesewas, money, moneySchema, type Money } from
 export { getRevenue } from "./tools/get-revenue.js";
 export { MAX_INVOICES_LISTED, listUnpaidInvoices } from "./tools/list-unpaid-invoices.js";
 export { MAX_PAYMENTS_FOUND, findPayment } from "./tools/find-payment.js";
+export { MAX_DUE_IN_DAYS, createInvoice } from "./tools/create-invoice.js";
+export { sendReminder } from "./tools/send-reminder.js";
+export { AWAITING_APPROVAL_NOTE } from "./tools/proposals.js";
 export {
   READ_ONLY_TOOLS,
   createToolbox,
