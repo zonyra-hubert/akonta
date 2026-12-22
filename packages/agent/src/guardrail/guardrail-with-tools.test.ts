@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { BUSINESS_A, FIXTURE, FIXTURE_NOW } from "../testing/fixture.js";
 import { InMemoryAgentDataSource } from "../testing/in-memory-data-source.js";
-import { createToolbox } from "../toolbox.js";
+import { InMemoryActionProposals } from "../testing/in-memory-proposals.js";
+import { ALL_TOOLS, createToolbox } from "../toolbox.js";
 import { checkAnswer } from "./check-answer.js";
 import { collectEvidence } from "./evidence.js";
 
@@ -13,8 +14,13 @@ import { collectEvidence } from "./evidence.js";
 type Call = readonly [name: string, input: unknown];
 
 async function check(question: string, calls: readonly Call[], answer: string) {
-  const toolbox = createToolbox();
-  const context = { businessId: BUSINESS_A, now: FIXTURE_NOW, data: new InMemoryAgentDataSource(FIXTURE) };
+  const toolbox = createToolbox(ALL_TOOLS);
+  const context = {
+    businessId: BUSINESS_A,
+    now: FIXTURE_NOW,
+    data: new InMemoryAgentDataSource(FIXTURE),
+    proposals: new InMemoryActionProposals(),
+  };
   const toolCalls = await Promise.all(calls.map(async ([name, input]) => ({ result: await toolbox.run(name, input, context) })));
   expect(toolCalls.map(({ result }) => result.ok)).toEqual(calls.map(() => true));
   return checkAnswer(answer, collectEvidence({ toolCalls, now: FIXTURE_NOW, question }));
@@ -49,6 +55,16 @@ describe("honest answers from the real tools pass", () => {
       "Yes. Kofi Boateng paid GHS 100.00 by mobile money on 17 December at 8:00 am (AKN-1002). After a GHS 1.95 fee you get GHS 98.05.",
     ],
     ["Did anyone pay GHS 750?", [["find_payment", { amount_ghs: 750 }]], "No, there is no payment of GHS 750.00 in your books."],
+    [
+      "Invoice Kofi 250 cedis for kente, due in a week",
+      [["create_invoice", { customer: "Kofi", amount_ghs: 250, description: "kente", due_in_days: 7 }]],
+      "I've prepared an invoice to Kofi Boateng for GHS 250.00, due 25 December 2026. Press Approve to send it.",
+    ],
+    [
+      "Remind Kofi about INV-0002",
+      [["send_reminder", { invoice_number: "INV-0002" }]],
+      "A reminder to kofi@example.com for the GHS 200.00 still owed on INV-0002 is ready. Approve it before 14:45 to send it.",
+    ],
   ])("%s", async (question, calls, answer) => {
     expect(await check(question, calls, answer)).toEqual({ grounded: true, unsupported: [] });
   });
@@ -64,6 +80,13 @@ describe("made-up figures are caught", () => {
     ["Who still owes me?", [UNPAID], "Ama and Kofi owe GHS 700.00 between them.", ["GHS 700.00"]],
     // The tool searched for 750, but the search is the model's claim, not the books'.
     ["Did anyone pay GHS 750?", [["find_payment", { amount_ghs: 750 }]], "Yes, GHS 750.00 came in.", ["GHS 750.00"]],
+    // A proposal vouches for its own amount and date, not for figures the model adds to it.
+    [
+      "Invoice Kofi 250 cedis",
+      [["create_invoice", { customer: "Kofi", amount_ghs: 250 }]],
+      "An invoice to Kofi Boateng for GHS 250.00, due 31 December, is ready to approve.",
+      ["31 December"],
+    ],
   ])("%s -> %s", async (question, calls, answer, unsupported) => {
     expect(await check(question, calls, answer)).toEqual({ grounded: false, unsupported });
   });

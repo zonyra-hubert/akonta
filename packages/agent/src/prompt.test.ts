@@ -47,6 +47,26 @@ describe("buildSystemPrompt", () => {
     expect(prompt).not.toMatch(/unless the owner asks for a total/);
   });
 
+  it("says the books are read-only unless changes can be proposed", () => {
+    const prompt = buildSystemPrompt({ now: NOW });
+    expect(prompt).toMatch(/You can only read the books/);
+    expect(prompt).not.toMatch(/create_invoice|send_reminder/);
+  });
+
+  it("explains that proposed changes wait for the owner's approval", () => {
+    const prompt = buildSystemPrompt({ now: NOW, canProposeChanges: true });
+    expect(prompt).not.toMatch(/You can only read the books/);
+    expect(prompt).toMatch(/create_invoice/);
+    expect(prompt).toMatch(/send_reminder/);
+    expect(prompt).toMatch(/Nothing happens until the owner presses Approve/);
+    expect(prompt).toMatch(/Never say it was done/);
+    expect(prompt).toMatch(/do not fill it in yourself/);
+  });
+
+  it("keeps the figure rules when changes can be proposed", () => {
+    expect(buildSystemPrompt({ now: NOW, canProposeChanges: true })).toMatch(/must come from a tool result/);
+  });
+
   it("is the same for the same input", () => {
     expect(buildSystemPrompt({ now: NOW, businessName: "Esi Fabrics" })).toBe(
       buildSystemPrompt({ now: NOW, businessName: "Esi Fabrics" }),
