@@ -146,6 +146,25 @@ browser (useChat) --SSE UI chunks--> /api/chat (Next.js, session) --NDJSON event
 
 The stream sends a `tool-call` line as each tool starts and a `tool-result` line when it returns, then one `answer` (same shape as `POST /v1/chat`) or `error` line. Each tool shows up as a card ("Checked your revenue this week · GHS 330.00") while the agent works; the answer appears once it is final, because the API swaps unfinished replies for a fixed explanation. Refusals before the stream starts (chat not set up, rate limited) come back as sentences the chat shows as the error, and closing the page cancels the run.
 
+### Letting the agent make changes
+
+The agent can also prepare two changes: **a new invoice** to an existing customer ("Invoice Kofi 250 cedis for kente, due in a week") and **an email reminder** about an unpaid invoice ("Remind Ama about INV-0001"). It never makes them itself:
+
+```
+owner asks ──> agent calls create_invoice / send_reminder ──> proposal stored (agent_actions, PENDING, 15 min)
+                                                                         │
+                       approval card in chat <── tool result with action_id
+                                │
+                  Approve ──> POST /v1/actions/:id/approve ──> claimed PENDING → APPROVED in one UPDATE
+                                                                         │
+                                                     invoice issued / reminder sent ──> EXECUTED or FAILED
+```
+
+- **Proposals, not writes.** The write tools resolve the customer or invoice (asking the owner when a name fits several customers), store a proposal with a one-line summary, and tell the model nothing has changed yet. Only the owner's approval, through a separate endpoint the agent cannot reach, carries it out.
+- **At most once.** Approving is a conditional update from `PENDING`; of any number of taps, retries or tabs, exactly one request wins and acts. The rest get `409 ACTION_ALREADY_DECIDED` with what happened.
+- **Checked again when approved.** Stored params are re-validated, and a reminder for an invoice paid in the meantime is not sent. Proposals expire after 15 minutes (`410 ACTION_EXPIRED`).
+- **Reminders are logged until email is set up.** Delivery goes through a `ReminderSender` port; the API ships with one that logs each reminder (with the customer's address masked). Plug in an email provider's sender in `apps/api/src/index.ts` to deliver them. With Paystack connected, a reminder includes the invoice's payment link.
+
 The web app never sends a session cookie or key to the API from the browser. Its server mints a one-minute token for the signed-in user (see [packages/service-auth](./packages/service-auth/src/service-token.ts)), and the API exposes:
 
 | Method | Path | What it does |
@@ -159,6 +178,8 @@ The web app never sends a session cookie or key to the API from the browser. Its
 | `POST` | `/v1/invoices/:invoiceId/payment-link` | The invoice's one unpaid Paystack link, created on first use; `{ email? }` overrides the customer's |
 | `POST` | `/v1/chat` | Answer `{ messages: [{ role, content }] }` about the caller's business; returns `{ answer, stopReason, toolCalls, steps, usage }` |
 | `POST` | `/v1/chat/stream` | Same body; streams NDJSON `tool-call` / `tool-result` events while the agent works, then `answer` or `error` |
+| `POST` | `/v1/actions/:actionId/approve` | Carry out a change the agent proposed, at most once; returns `{ action }` `executed` or `failed` |
+| `POST` | `/v1/actions/:actionId/decline` | Decline it; nothing is carried out |
 
 `POST /webhooks/paystack/:businessId` sits outside `/v1`: Paystack calls it, so it is authenticated by signature rather than a service token.
 

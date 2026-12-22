@@ -1,6 +1,6 @@
 # @akonta/agent
 
-The Akonta finance agent: the tools it calls to answer questions about a business's books, and the loop that runs Claude over them. Every tool is read-only, scoped to one business, and validated with Zod on the way in and on the way out.
+The Akonta finance agent: the tools it calls to answer questions about a business's books, and the loop that runs Claude over them. Every tool is scoped to one business and validated with Zod on the way in and on the way out. Read tools only read; write tools only propose a change for the owner to approve.
 
 ## Tools
 
@@ -9,6 +9,8 @@ The Akonta finance agent: the tools it calls to answer questions about a busines
 | `get_revenue` | "How much did I make last week?" | `period` (`today`, `yesterday`, `this_week`, `last_week`, `this_month`, `last_month`, `this_year`, `last_7_days`, `last_30_days`, `custom`), `from` / `to` with `custom` |
 | `list_unpaid_invoices` | "Who still owes me?", "What is overdue?" | `customer`, `overdue_only`, `limit` (1-25, default 10) |
 | `find_payment` | "Has Kofi paid?", "Find payment AKN-1A2B3C" | `reference`, `payer`, `amount_ghs`, `status`, `period` / `from` / `to`, `limit` (1-20, default 5) |
+| `create_invoice` | "Invoice Kofi 250 cedis, due in a week" (proposes) | `customer`, `amount_ghs` (at least 0.10), `description`, `due_in_days` (0-365) or `due_date` |
+| `send_reminder` | "Remind Ama about INV-0001" (proposes) | `invoice_number` |
 
 The exact definitions the model sees are pinned in [`src/__snapshots__/tool-definitions.json`](./src/__snapshots__/tool-definitions.json).
 
@@ -41,6 +43,7 @@ const result = await toolbox.run("get_revenue", { period: "this_week" }, {
 | `INVALID_INPUT` | Arguments fail the schema, or the ledger refuses them | Each field and its problem, so it can retry |
 | `INVALID_OUTPUT` | The tool broke its own output schema (a bug) | "The books could not be read just now... do not guess" |
 | `TOOL_FAILED` | Anything else, e.g. the database is down | The same message; the real error goes to `onError` |
+| `ACTION_NOT_POSSIBLE` | A write tool cannot propose this as asked | What to tell or ask the owner, e.g. which customer they mean |
 
 ## Design
 
@@ -51,7 +54,25 @@ const result = await toolbox.run("get_revenue", { period: "this_week" }, {
 - **Outputs are checked before the model sees them.** A tool that returns something malformed has its output withheld, so a bug cannot put a wrong number in front of the model. The guardrail below relies on it: whatever a tool returned, an answer may state.
 - **Totals cover every match.** `list_unpaid_invoices` and `find_payment` return a page plus the full count (and amount owed), so a short list never makes the agent understate what is owed.
 - **Revenue comes from the ledger.** `get_revenue` uses `@akonta/ledger`'s revenue report, the same one the dashboard uses, so the agent and the dashboard always agree.
-- **Read-only by construction.** Tools only reach the books through `AgentDataSource`, which has no write methods.
+- **Read-only by construction.** Tools only reach the books through `AgentDataSource`, which has no write methods. Write tools additionally get `ActionProposals`, which stores a request for approval and nothing else.
+
+## Proposing changes
+
+`create_invoice` and `send_reminder` are in `WRITE_TOOLS`; `createToolbox(ALL_TOOLS)` offers them, the default toolbox does not. They need `context.proposals` and refuse without it.
+
+```ts
+const toolbox = createToolbox(ALL_TOOLS);
+const context = { businessId, now, data, proposals }; // proposals: ActionProposals, e.g. the API's agent_actions store
+const system = buildSystemPrompt({ now, businessName, canProposeChanges: true });
+```
+
+A write tool turns what the owner said into exact params, stores them as a proposal and returns `{ status: "awaiting_approval", action_id, summary, expires_at, note, ... }`. The note tells the model nothing has changed yet; the prompt tells it to say the change is ready to approve, never that it is done.
+
+- **Ids and pesewas, never names.** "Kofi" is resolved to one customer id when the proposal is made, so what the owner approves is exactly what happens. A name that fits several customers comes back as `ACTION_NOT_POSSIBLE` with the candidates, for the model to ask which.
+- **Refusals are explanations.** No such customer, an invoice already paid, a customer without an email: each is an `ACTION_NOT_POSSIBLE` error whose message is written for the model to pass on.
+- **Dates on the server.** "Due in a week" is `due_in_days: 7`; the server works out the date and refuses one in the past or more than a year away.
+- **Validated twice.** `parseActionProposal` checks the params for the kind and the summary before a proposal is stored, and the API checks them again before carrying it out.
+- **The guardrail still applies.** A proposal's amount, due date and expiry are tool output, so the answer may quote them; a due date the model adds is caught like any made-up figure.
 
 ## The agent loop
 
@@ -74,7 +95,7 @@ const result = await runAgent({
 //   steps, toolCalls, unsupportedFigures, corrections, usage, transcript }
 ```
 
-Each step sends the conversation to the model; if it asks for tools, they run (in parallel, all read-only) and their results go back as `tool_result` blocks, and the loop goes round again. It ends when the model stops asking for tools, or after `maxSteps` model calls.
+Each step sends the conversation to the model; if it asks for tools, they run (in parallel: reads and proposals are independent) and their results go back as `tool_result` blocks, and the loop goes round again. It ends when the model stops asking for tools, or after `maxSteps` model calls.
 
 | Limit | Default | When it runs out |
 | --- | --- | --- |
