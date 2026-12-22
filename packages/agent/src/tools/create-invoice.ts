@@ -24,7 +24,7 @@ const input = z
       .describe("Who to invoice: their name, part of it, or their email, as the owner said it. Must be an existing customer."),
     amount_ghs: cediAmountSchema
       .refine((pesewas) => pesewas >= MIN_INVOICE_PESEWAS, "must be at least 0.10")
-      .describe("The amount to invoice, in cedis, e.g. 500 or 19.99."),
+      .describe("The amount to invoice, in cedis, e.g. 500 or 19.99. At least 0.10."),
     description: z
       .string()
       .trim()

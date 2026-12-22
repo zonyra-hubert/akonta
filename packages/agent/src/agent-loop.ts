@@ -172,6 +172,7 @@ async function loop(input: RunAgentInput, limits: AgentLimits, deadline: Deadlin
       emit(input.onEvent, { type: "tool_call_started", id, name, input: toolInput });
     }
     const calls = await Promise.all(
+      // In parallel: reads are independent, and so are proposals, since none changes the books.
       toolUses.map(async (toolUse) => {
         const call = await callTool(input, toolUse, limits, deadline);
         emit(input.onEvent, { type: "tool_call_finished", call });
@@ -222,7 +223,8 @@ async function callTool(
   const started = Date.now();
   let result: ToolResult;
   try {
-    // Tools are read-only, so abandoning a slow query only costs the database a little work.
+    // Abandoning a slow call is safe: read tools change nothing, and a write tool's proposal that
+    // lands after its timeout never reaches the owner, so it cannot be approved and simply expires.
     result = await withTimeout(() => input.toolbox.run(toolUse.name, toolUse.input, input.context), {
       scope: "tool",
       timeoutMs: Math.min(limits.toolTimeoutMs, deadline.remainingMs()),

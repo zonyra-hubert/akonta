@@ -6,7 +6,8 @@ import { money, moneySchema } from "./money.js";
 import { BUSINESS_A, FIXTURE, FIXTURE_NOW } from "./testing/fixture.js";
 import { InMemoryAgentDataSource } from "./testing/in-memory-data-source.js";
 import { defineTool, type ToolContext } from "./tool.js";
-import { READ_ONLY_TOOLS, createToolbox } from "./toolbox.js";
+import { InMemoryActionProposals } from "./testing/in-memory-proposals.js";
+import { ALL_TOOLS, READ_ONLY_TOOLS, WRITE_TOOLS, createToolbox } from "./toolbox.js";
 
 function context(): ToolContext {
   return { businessId: BUSINESS_A, now: FIXTURE_NOW, data: new InMemoryAgentDataSource(FIXTURE) };
@@ -31,6 +32,37 @@ describe("createToolbox", () => {
       "find_payment",
     ]);
     expect(READ_ONLY_TOOLS).toHaveLength(3);
+  });
+
+  it("keeps the write tools out of the default toolbox", () => {
+    expect(WRITE_TOOLS.map((tool) => tool.name)).toEqual(["create_invoice", "send_reminder"]);
+    expect(createToolbox(ALL_TOOLS).definitions.map((tool) => tool.name)).toEqual([
+      "get_revenue",
+      "list_unpaid_invoices",
+      "find_payment",
+      "create_invoice",
+      "send_reminder",
+    ]);
+  });
+
+  it("runs a write tool, which leaves a proposal and nothing else", async () => {
+    const proposals = new InMemoryActionProposals();
+    const result = await createToolbox(ALL_TOOLS).run(
+      "send_reminder",
+      { invoice_number: "INV-0001" },
+      { ...context(), proposals },
+    );
+    expect(result).toMatchObject({ ok: true, tool: "send_reminder", output: { status: "awaiting_approval", action_id: "act_1" } });
+    expect(proposals.proposed).toHaveLength(1);
+  });
+
+  it("turns a write tool's refusal into a result the model can pass on", async () => {
+    const result = await createToolbox(ALL_TOOLS).run("send_reminder", { invoice_number: "INV-0001" }, context());
+    expect(result).toEqual({
+      ok: false,
+      tool: "send_reminder",
+      error: { code: "ACTION_NOT_POSSIBLE", message: expect.stringMatching(/cannot be made from here/) },
+    });
   });
 
   it("refuses two tools with one name", () => {

@@ -67,7 +67,9 @@ export { MAX_DUE_IN_DAYS, createInvoice } from "./tools/create-invoice.js";
 export { sendReminder } from "./tools/send-reminder.js";
 export { AWAITING_APPROVAL_NOTE } from "./tools/proposals.js";
 export {
+  ALL_TOOLS,
   READ_ONLY_TOOLS,
+  WRITE_TOOLS,
   createToolbox,
   type ToolResult,
   type ToolResultError,

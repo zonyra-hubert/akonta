@@ -137,5 +137,66 @@
       },
       "additionalProperties": false
     }
+  },
+  {
+    "name": "create_invoice",
+    "description": "Prepares a new invoice to one of the business's existing customers and asks the owner to approve it. It does NOT create the invoice: nothing changes until the owner presses Approve in the chat. Use it when the owner asks you to invoice or bill someone. If the customer is not found or the name fits several, the error says what to ask the owner.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "customer": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Who to invoice: their name, part of it, or their email, as the owner said it. Must be an existing customer."
+        },
+        "amount_ghs": {
+          "description": "The amount to invoice, in cedis, e.g. 500 or 19.99. At least 0.10.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 21474836.47
+        },
+        "description": {
+          "description": "What the invoice is for, in the owner's words, e.g. 'Catering, office party'.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "due_in_days": {
+          "description": "Days from today until it is due: 7 for 'due in a week', 0 for today. Prefer this to due_date.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 365
+        },
+        "due_date": {
+          "description": "A due date the owner named exactly, as YYYY-MM-DD. Leave out both due fields for no due date.",
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        }
+      },
+      "required": [
+        "customer",
+        "amount_ghs"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "send_reminder",
+    "description": "Prepares an email reminder to the customer on an unpaid invoice, with a link to pay it, and asks the owner to approve it. It does NOT send anything: the reminder goes only when the owner presses Approve in the chat. Use it when the owner asks you to remind or chase a customer. Find the invoice number with list_unpaid_invoices first.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "invoice_number": {
+          "type": "string",
+          "pattern": "^INV-\\d{4,}$",
+          "description": "The invoice to remind the customer about, e.g. INV-0007. Look it up with list_unpaid_invoices first."
+        }
+      },
+      "required": [
+        "invoice_number"
+      ],
+      "additionalProperties": false
+    }
   }
 ]

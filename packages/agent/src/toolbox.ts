@@ -10,12 +10,23 @@ import {
 } from "./errors.js";
 import type { AgentTool, ToolContext } from "./tool.js";
 import { toClaudeTools, type ClaudeToolDefinition } from "./tool-definition.js";
+import { createInvoice } from "./tools/create-invoice.js";
 import { findPayment } from "./tools/find-payment.js";
 import { getRevenue } from "./tools/get-revenue.js";
 import { listUnpaidInvoices } from "./tools/list-unpaid-invoices.js";
+import { sendReminder } from "./tools/send-reminder.js";
 
-/** Every tool the agent may call today. None of them can change anything. */
+/** Tools that only read the books. The default toolbox. */
 export const READ_ONLY_TOOLS: readonly AgentTool[] = [getRevenue, listUnpaidInvoices, findPayment];
+
+/**
+ * Tools that propose a change for the owner to approve. They write nothing but the proposal, and
+ * refuse unless the run's context has somewhere to put it (`ToolContext.proposals`).
+ */
+export const WRITE_TOOLS: readonly AgentTool[] = [createInvoice, sendReminder];
+
+/** Everything the agent can do, for a chat that shows approval cards. */
+export const ALL_TOOLS: readonly AgentTool[] = [...READ_ONLY_TOOLS, ...WRITE_TOOLS];
 
 /**
  * What a tool call came to, ready to hand back to the model as a tool result. A failure is a
