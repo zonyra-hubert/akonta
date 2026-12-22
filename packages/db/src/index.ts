@@ -2,6 +2,8 @@ export { createPrismaClient, disconnectPrisma, getPrisma } from "./client.js";
 export { Prisma, PrismaClient } from "./generated/client.js";
 export {
   AccountType,
+  AgentActionKind,
+  AgentActionStatus,
   EntrySide,
   InvoiceStatus,
   JournalSource,
@@ -11,6 +13,7 @@ export {
 } from "./generated/client.js";
 export type {
   Account,
+  AgentAction,
   Business,
   Customer,
   Invoice,

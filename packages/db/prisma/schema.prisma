@@ -38,6 +38,7 @@ model Business {
   /// Set once the owner connects a Paystack account.
   paystack       PaystackConnection?
   paystackEvents PaystackEvent[]
+  agentActions   AgentAction[]
 
   @@map("businesses")
 }
@@ -325,4 +326,52 @@ model Payment {
   @@index([businessId, status, paidAt])
   @@index([invoiceId])
   @@map("payments")
+}
+
+/// What the finance agent can offer to do. Each kind has its own params shape, validated by the
+/// API before it is stored and again before it is carried out.
+enum AgentActionKind {
+  CREATE_INVOICE
+  SEND_REMINDER
+}
+
+/// PENDING -> APPROVED (claimed, being carried out) -> EXECUTED or FAILED; or PENDING -> DECLINED.
+/// A PENDING action past its expiry can no longer be approved.
+enum AgentActionStatus {
+  PENDING
+  DECLINED
+  APPROVED
+  EXECUTED
+  FAILED
+}
+
+/// Something the agent proposed to change, waiting for the owner to approve it. The agent never
+/// writes to the books itself: it stores a proposal here, and only the owner's approval, through
+/// a separate endpoint, carries it out. Moving out of PENDING is a single conditional update, so
+/// an action runs at most once however many times it is approved.
+model AgentAction {
+  id            String            @id @default(cuid())
+  businessId    String            @map("business_id")
+  kind          AgentActionKind
+  /// The validated arguments for carrying it out: ids and pesewas, never names to resolve again.
+  params        Json
+  /// One line in the owner's words, as shown on the approval card.
+  summary       String
+  status        AgentActionStatus @default(PENDING)
+  /// After this, a PENDING action can only be declined or left alone.
+  expiresAt     DateTime          @map("expires_at")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  /// When the owner approved or declined it.
+  decidedAt     DateTime?         @map("decided_at")
+  /// When carrying it out finished, either way.
+  completedAt   DateTime?         @map("completed_at")
+  /// What carrying it out produced, e.g. the new invoice's id and number.
+  result        Json?
+  /// Why carrying it out failed, in words the owner can read. Null unless FAILED.
+  failureReason String?           @map("failure_reason")
+
+  business Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@index([businessId, status])
+  @@map("agent_actions")
 }

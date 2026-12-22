@@ -10,6 +10,7 @@ Built on Prisma 7 with the Rust-free `prisma-client` generator and the `pg` driv
 User ── (owns one) Business
 Business ─┬─ PaystackConnection (at most one)
           ├─ PaystackEvent (verified webhook deliveries)
+          ├─ AgentAction (changes the agent proposed, awaiting approval)
           ├─ Account ────────┐
           ├─ JournalEntry ── JournalLine (debit/credit one Account)
           ├─ Customer ── Invoice
@@ -27,6 +28,7 @@ Business ─┬─ PaystackConnection (at most one)
 | `Payment` | A Paystack transaction. A successful one is posted as exactly one journal entry. |
 | `PaystackConnection` | A business's Paystack keys: mode, encrypted secret key, its last four characters and the public key. |
 | `PaystackEvent` | A verified Paystack webhook, stored as received. One row per event however many times Paystack retries it; `RECEIVED` until the background job acts on it. |
+| `AgentAction` | A change the finance agent proposed (create an invoice, send a reminder). `PENDING` until the owner approves or declines it; approving claims it (`APPROVED`) in one conditional update, then it ends `EXECUTED` or `FAILED`. Expires if nobody decides. |
 | `User` | Someone who signs in. Owns at most one business; `businessId` is null until onboarding is done. |
 
 ## Conventions
