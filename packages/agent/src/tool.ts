@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { ActionProposals } from "./actions.js";
 import type { AgentDataSource } from "./data-source.js";
 
 /** What every tool run is given besides its input. Built by the server, never by the agent. */
@@ -8,6 +9,11 @@ export interface ToolContext {
   /** The moment "today" and "this week" are worked out from, fixed for the whole run. */
   readonly now: Date;
   readonly data: AgentDataSource;
+  /**
+   * Where write tools leave changes for the owner to approve. Without it, write tools refuse:
+   * a caller that never shows approval cards must not be able to collect proposals.
+   */
+  readonly proposals?: ActionProposals;
 }
 
 /**

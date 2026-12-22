@@ -3,6 +3,21 @@
  * business's books. Every tool is read-only, scoped to one business, and validated with Zod on
  * the way in and on the way out.
  */
+export {
+  ACTION_KINDS,
+  MAX_ACTION_SUMMARY,
+  MAX_INVOICE_DESCRIPTION,
+  MIN_INVOICE_PESEWAS,
+  createInvoiceParamsSchema,
+  parseActionProposal,
+  sendReminderParamsSchema,
+  type ActionKind,
+  type ActionProposal,
+  type ActionProposals,
+  type CreateInvoiceParams,
+  type ProposedAction,
+  type SendReminderParams,
+} from "./actions.js";
 export type {
   AgentDataSource,
   FoundPayment,
