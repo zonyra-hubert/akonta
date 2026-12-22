@@ -1,6 +1,7 @@
 import { InvalidDateRangeError } from "@akonta/ledger";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { ActionNotPossibleError } from "./errors.js";
 import { money, moneySchema } from "./money.js";
 import { BUSINESS_A, FIXTURE, FIXTURE_NOW } from "./testing/fixture.js";
 import { InMemoryAgentDataSource } from "./testing/in-memory-data-source.js";
@@ -80,6 +81,18 @@ describe("createToolbox", () => {
     const toolbox = createToolbox([stubTool(() => Promise.reject(new InvalidDateRangeError("it runs backwards")))]);
     const result = await toolbox.run("stub_tool", {}, context());
     expect(result.ok === false && result.error.code).toBe("INVALID_INPUT");
+  });
+
+  it("passes a write tool's refusal to the model word for word, as nothing to report", async () => {
+    const onError = vi.fn();
+    const refusal = new ActionNotPossibleError("stub_tool", 'No customer matches "Yaw". Ask the owner to check the name.');
+    const toolbox = createToolbox([stubTool(() => Promise.reject(refusal))], { onError });
+    expect(await toolbox.run("stub_tool", {}, context())).toEqual({
+      ok: false,
+      tool: "stub_tool",
+      error: { code: "ACTION_NOT_POSSIBLE", message: 'No customer matches "Yaw". Ask the owner to check the name.' },
+    });
+    expect(onError).not.toHaveBeenCalled();
   });
 
   it("hides an unexpected failure from the model and reports it", async () => {

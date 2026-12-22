@@ -1,6 +1,7 @@
 import { isLedgerError } from "@akonta/ledger";
 import type { z } from "zod";
 import {
+  ActionNotPossibleError,
   InvalidToolInputError,
   InvalidToolOutputError,
   UnknownToolError,
@@ -87,6 +88,10 @@ async function runValidated(tool: AgentTool, args: unknown, context: ToolContext
 
 function handleFailure(name: string, error: unknown, { onError }: ToolboxOptions): ToolResult {
   if (error instanceof InvalidToolInputError) return failure(name, error, error.issues);
+  // Written for the model to pass on ("No customer matches..."), so it is shown as is.
+  if (error instanceof ActionNotPossibleError) {
+    return { ok: false, tool: name, error: { code: error.code, message: error.message } };
+  }
   // The ledger refusing the arguments (a backwards date range, say) is the model's to fix too.
   if (isLedgerError(error)) {
     return { ok: false, tool: name, error: { code: "INVALID_INPUT", message: error.message } };

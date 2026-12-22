@@ -3,7 +3,13 @@
  * place of a result, so it can correct its input or explain the problem instead of guessing.
  */
 
-export type ToolErrorCode = "UNKNOWN_TOOL" | "INVALID_INPUT" | "INVALID_OUTPUT" | "TOOL_FAILED" | "TOOL_TIMEOUT";
+export type ToolErrorCode =
+  | "UNKNOWN_TOOL"
+  | "INVALID_INPUT"
+  | "INVALID_OUTPUT"
+  | "TOOL_FAILED"
+  | "TOOL_TIMEOUT"
+  | "ACTION_NOT_POSSIBLE";
 
 /** One problem with a tool's input or output, pointing at the field. */
 export interface ToolIssue {
@@ -55,6 +61,22 @@ export class InvalidToolOutputError extends ToolError {
     readonly issues: readonly ToolIssue[],
   ) {
     super(`${toolName} returned malformed output: ${issues.map(formatIssue).join("; ")}`);
+  }
+}
+
+/**
+ * A write tool understood the request but cannot propose it as asked: no such customer, a name
+ * that fits several, an invoice that is already paid. The message says what to tell or ask the
+ * owner, so the model passes it on instead of guessing.
+ */
+export class ActionNotPossibleError extends ToolError {
+  readonly code = "ACTION_NOT_POSSIBLE";
+
+  constructor(
+    readonly toolName: string,
+    message: string,
+  ) {
+    super(message);
   }
 }
 

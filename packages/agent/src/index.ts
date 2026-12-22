@@ -32,6 +32,7 @@ export type {
   UnpaidInvoiceQuery,
 } from "./data-source.js";
 export {
+  ActionNotPossibleError,
   InvalidToolInputError,
   InvalidToolOutputError,
   ToolError,
