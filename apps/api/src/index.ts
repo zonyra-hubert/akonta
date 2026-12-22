@@ -1,6 +1,8 @@
 import { PrismaAgentDataSource, createAnthropicModel, createToolbox } from "@akonta/agent";
 import { disconnectPrisma, getPrisma, type PrismaClient } from "@akonta/db";
 import Anthropic from "@anthropic-ai/sdk";
+import { PrismaActionStore } from "./actions/action-store.js";
+import { createAgentActions } from "./actions/agent-actions.js";
 import { createApp } from "./app.js";
 import { PrismaUserLookup } from "./auth/prisma-user-lookup.js";
 import { createAnswerQuestion, type AnswerQuestion } from "./chat/answer-question.js";
@@ -16,6 +18,8 @@ import { createStartCheckout } from "./payments/start-checkout.js";
 import { createPaystackConnections } from "./paystack/connection-service.js";
 import { PrismaConnectionStore } from "./paystack/connection-store.js";
 import { createPaystackEventQueue, redisConnection } from "./posting/queue.js";
+import { createLogReminderSender } from "./reminders/reminder-sender.js";
+import { createSendReminder } from "./reminders/send-reminder.js";
 import { PrismaPaystackEventStore } from "./webhooks/event-store.js";
 import { createReceivePaystackWebhook } from "./webhooks/receive-paystack-webhook.js";
 
@@ -27,6 +31,29 @@ const paystack = createPaystackConnections({
 });
 const startCheckout = createStartCheckout({ connections: paystack });
 const invoices = new PrismaInvoiceStore(db);
+const createInvoice = createCreateInvoice({ invoices });
+const createPaymentLink = createCreatePaymentLink({
+  invoices,
+  startCheckout,
+  callbackUrl: config.invoiceCallbackUrl,
+});
+const businessName = async (businessId: string) =>
+  (await db.business.findUnique({ where: { id: businessId }, select: { name: true } }))?.name ?? null;
+const actionStore = new PrismaActionStore(db);
+// What the owner approved in chat is carried out here, never by the agent itself.
+const agentActions = createAgentActions({
+  store: actionStore,
+  createInvoice,
+  sendReminder: createSendReminder({
+    invoices,
+    createPaymentLink,
+    // Swap for an email provider's sender to deliver reminders; this one only logs them.
+    sender: createLogReminderSender(),
+    businessName,
+    onLinkUnavailable: (error) => console.warn("Sending a reminder without a payment link", error),
+  }),
+  onUnexpectedFailure: (error, action) => console.error(`Agent action ${action.id} (${action.kind}) failed`, error),
+});
 // Stored webhook events go here; the worker process (src/worker.ts) posts them to the ledger.
 const eventQueue = createPaystackEventQueue({ connection: redisConnection(config.redisUrl) });
 
@@ -65,12 +92,9 @@ const app = createApp({
       callbackUrl: config.paystackCallbackUrl,
     }),
     createCustomer: createCreateCustomer({ customers: new PrismaCustomerStore(db) }),
-    createInvoice: createCreateInvoice({ invoices }),
-    createPaymentLink: createCreatePaymentLink({
-      invoices,
-      startCheckout,
-      callbackUrl: config.invoiceCallbackUrl,
-    }),
+    createInvoice,
+    createPaymentLink,
+    agentActions,
     answerQuestion: createChat(config.chat, db),
   },
   webhooks: {

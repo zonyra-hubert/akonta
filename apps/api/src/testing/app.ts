@@ -1,6 +1,9 @@
 import { randomBytes } from "node:crypto";
 import type { Express } from "express";
 import { createApp } from "../app.js";
+import { createActionProposals } from "../actions/action-proposals.js";
+import { InMemoryActionStore } from "../actions/action-store.js";
+import { createAgentActions } from "../actions/agent-actions.js";
 import type { AnswerQuestion } from "../chat/answer-question.js";
 import { createCreateCustomer } from "../customers/create-customer.js";
 import { InMemoryCustomerStore } from "../customers/customer-store.js";
@@ -15,6 +18,8 @@ import { InMemoryPaystackEventQueue } from "../posting/queue.js";
 import { InMemoryConnectionStore } from "../paystack/connection-store.js";
 import { InMemoryPaystackEventStore } from "../webhooks/event-store.js";
 import { createReceivePaystackWebhook } from "../webhooks/receive-paystack-webhook.js";
+import type { PaymentReminder } from "../reminders/reminder-sender.js";
+import { createSendReminder } from "../reminders/send-reminder.js";
 import { TEST_TOKEN_KEY, fakeUsers } from "./auth.js";
 import { FakePaystack, TEST_SECRET_KEY } from "./paystack.js";
 
@@ -48,6 +53,26 @@ export function createTestApi({ answerQuestion }: TestApiOptions = {}) {
   const customers = new InMemoryCustomerStore();
   const invoices = new InMemoryInvoiceStore(customers);
 
+  const createInvoice = createCreateInvoice({ invoices });
+  const createPaymentLink = createCreatePaymentLink({
+    invoices,
+    startCheckout,
+    callbackUrl: "http://localhost:3000/payment-complete",
+  });
+  const actionStore = new InMemoryActionStore();
+  const proposals = createActionProposals({ store: actionStore });
+  const remindersSent: PaymentReminder[] = [];
+  const agentActions = createAgentActions({
+    store: actionStore,
+    createInvoice,
+    sendReminder: createSendReminder({
+      invoices,
+      createPaymentLink,
+      sender: { send: async (reminder) => void remindersSent.push(reminder) },
+      businessName: async () => "Ama's Kitchen",
+    }),
+  });
+
   const events = new InMemoryPaystackEventStore();
   const queue = new InMemoryPaystackEventQueue();
 
@@ -59,17 +84,27 @@ export function createTestApi({ answerQuestion }: TestApiOptions = {}) {
       paystack: connections,
       initializePayment,
       createCustomer: createCreateCustomer({ customers }),
-      createInvoice: createCreateInvoice({ invoices }),
-      createPaymentLink: createCreatePaymentLink({
-        invoices,
-        startCheckout,
-        callbackUrl: "http://localhost:3000/payment-complete",
-      }),
+      createInvoice,
+      createPaymentLink,
+      agentActions,
       publicUrl: "https://api.akonta.test",
       ...(answerQuestion && { answerQuestion }),
     },
     webhooks: { receivePaystackWebhook: createReceivePaystackWebhook({ connections, events, queue }) },
   });
 
-  return { app, connectionStore, connections, customers, events, invoices, paystack, payments, queue };
+  return {
+    app,
+    actionStore,
+    connectionStore,
+    connections,
+    customers,
+    events,
+    invoices,
+    paystack,
+    payments,
+    proposals,
+    queue,
+    remindersSent,
+  };
 }
