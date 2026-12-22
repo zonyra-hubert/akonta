@@ -210,4 +210,44 @@ describe("streamChat", () => {
     const signal = fetchImpl.mock.calls[0]![1]!.signal!;
     await vi.waitFor(() => expect(signal.aborted).toBe(true));
   });
+
+  describe("agent actions", () => {
+    const executed = {
+      id: "act_1",
+      kind: "create_invoice",
+      summary: "Invoice Kofi Boateng GHS 250.00",
+      state: "executed",
+      expiresAt: "2026-12-22T10:15:00.000Z",
+      result: { invoiceId: "inv_2", invoiceNumber: "INV-0002", amountPesewas: 25_000 },
+      failureReason: null,
+    };
+
+    it("POSTs an approval and parses the action", async () => {
+      const { api, fetchImpl } = clientAnswering(() => jsonResponse(200, { action: executed }));
+      await expect(api.approveAction("act_1")).resolves.toEqual(executed);
+      const [url, init] = fetchImpl.mock.calls[0]!;
+      expect(url).toBe("http://api.test/v1/actions/act_1/approve");
+      expect(init?.method).toBe("POST");
+    });
+
+    it("POSTs a decline, escaping the id", async () => {
+      const declined = { ...executed, state: "declined", result: null };
+      const { api, fetchImpl } = clientAnswering(() => jsonResponse(200, { action: declined }));
+      await expect(api.declineAction("act/1")).resolves.toEqual(declined);
+      expect(fetchImpl.mock.calls[0]![0]).toBe("http://api.test/v1/actions/act%2F1/decline");
+    });
+
+    it("rejects an expired action with the API's error", async () => {
+      const { api } = clientAnswering(() =>
+        jsonResponse(410, { error: { code: "ACTION_EXPIRED", message: "This has expired, so it was not done." } }),
+      );
+      const error = await apiErrorFrom(api.approveAction("act_1"));
+      expect(error).toMatchObject({ status: 410, code: "ACTION_EXPIRED", message: "This has expired, so it was not done." });
+    });
+
+    it("refuses a result it does not recognise", async () => {
+      const { api } = clientAnswering(() => jsonResponse(200, { action: { ...executed, result: { secret: true } } }));
+      expect(await apiErrorFrom(api.approveAction("act_1"))).toMatchObject({ code: "UNEXPECTED_RESPONSE" });
+    });
+  });
 });

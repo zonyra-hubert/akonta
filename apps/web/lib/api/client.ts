@@ -85,6 +85,31 @@ export const paymentLinkSchema = z.object({
 
 export type PaymentLink = z.infer<typeof paymentLinkSchema>;
 
+/** What carrying out an action produced: a new invoice, or a sent reminder. */
+export const agentActionResultSchema = z.union([
+  z.object({ invoiceId: z.string(), invoiceNumber: z.string(), amountPesewas: z.number().int() }),
+  z.object({
+    invoiceId: z.string(),
+    invoiceNumber: z.string(),
+    sentTo: z.string(),
+    amountDuePesewas: z.number().int(),
+    paymentUrl: z.string().nullable(),
+  }),
+]);
+
+/** A change the agent proposed, as it stands after the owner's decision. */
+export const agentActionSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["create_invoice", "send_reminder"]),
+  summary: z.string(),
+  state: z.enum(["pending", "expired", "declined", "approved", "executed", "failed"]),
+  expiresAt: z.string(),
+  result: agentActionResultSchema.nullable(),
+  failureReason: z.string().nullable(),
+});
+
+export type AgentAction = z.infer<typeof agentActionSchema>;
+
 export interface CreateInvoiceRequest {
   readonly customerId: string;
   readonly amountPesewas: number;
@@ -130,6 +155,13 @@ export interface UserApi {
    * conversation) reject with an ApiError instead. Aborting `signal` cancels the agent's run.
    */
   streamChat(messages: readonly ChatTurn[], options?: { signal?: AbortSignal }): Promise<AsyncGenerator<ChatStreamEvent>>;
+  /**
+   * Approves a change the agent proposed; the API carries it out at most once. Resolves with the
+   * action executed or failed; an expired or already-decided one rejects with an ApiError.
+   */
+  approveAction(actionId: string): Promise<AgentAction>;
+  /** Declines a change the agent proposed. Nothing is carried out. */
+  declineAction(actionId: string): Promise<AgentAction>;
 }
 
 export interface ApiClient {
@@ -224,6 +256,14 @@ export function createApiClient({
           }
           if (!response.body) throw new ApiError(502, "UNEXPECTED_RESPONSE", "The API returned an empty stream.");
           return readChatEvents(response.body);
+        },
+        async approveAction(actionId) {
+          const payload = await send(userId, "POST", `/v1/actions/${encodeURIComponent(actionId)}/approve`);
+          return parse(z.object({ action: agentActionSchema }), payload).action;
+        },
+        async declineAction(actionId) {
+          const payload = await send(userId, "POST", `/v1/actions/${encodeURIComponent(actionId)}/decline`);
+          return parse(z.object({ action: agentActionSchema }), payload).action;
         },
       };
     },
