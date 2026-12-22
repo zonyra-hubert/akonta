@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeToolCall } from "./tool-cards";
+import { describeToolCall, pendingProposal } from "./tool-cards";
 
 const money = (formatted: string) => ({ pesewas: 0, formatted });
 
@@ -122,6 +122,61 @@ describe("describeToolCall", () => {
     it("shows no headline for an output it does not recognise, never raw JSON", () => {
       const view = describeToolCall({ toolName: "get_revenue", state: "output-available", input: {}, output: { surprise: true } });
       expect(view.detail).toBeNull();
+    });
+  });
+
+  describe("write tools", () => {
+    const proposal = {
+      status: "awaiting_approval",
+      action_id: "act_1",
+      summary: "Invoice Kofi Boateng GHS 250.00, due 25 Dec 2026",
+      expires_at: "2026-12-22T10:15:00.000Z",
+      note: "Nothing has changed yet.",
+      action: "create_invoice",
+      invoice: {},
+    };
+
+    it("says what is being prepared, and for whom", () => {
+      expect(describeToolCall({ toolName: "create_invoice", state: "input-available", input: { customer: "Kofi" } }).title).toBe(
+        "Preparing an invoice for “Kofi”…",
+      );
+      expect(
+        describeToolCall({ toolName: "send_reminder", state: "input-available", input: { invoice_number: "INV-0002" } }).title,
+      ).toBe("Preparing a reminder about INV-0002…");
+    });
+
+    it("shows the proposal's summary once prepared", () => {
+      expect(
+        describeToolCall({ toolName: "create_invoice", state: "output-available", input: { customer: "Kofi" }, output: proposal }),
+      ).toEqual({ status: "done", title: "Prepared an invoice for “Kofi”", detail: proposal.summary });
+    });
+
+    it("explains a refusal without the model's instructions", () => {
+      expect(
+        describeToolCall({ toolName: "send_reminder", state: "output-error", input: {}, errorText: "ACTION_NOT_POSSIBLE" }).detail,
+      ).toBe("This could not be prepared. Akonta explains why below.");
+    });
+  });
+
+  describe("pendingProposal", () => {
+    const output = { status: "awaiting_approval", action_id: "act_7", summary: "Remind Kofi", expires_at: "2026-12-22T10:15:00.000Z" };
+
+    it("finds the change a finished write tool is waiting on", () => {
+      expect(pendingProposal({ toolName: "send_reminder", state: "output-available", output })).toEqual({
+        actionId: "act_7",
+        summary: "Remind Kofi",
+        expiresAt: new Date("2026-12-22T10:15:00.000Z"),
+      });
+    });
+
+    it.each([
+      ["a read tool, even with the same output", { toolName: "get_revenue", state: "output-available", output }],
+      ["a call still running", { toolName: "send_reminder", state: "input-available" }],
+      ["a failed call", { toolName: "send_reminder", state: "output-error", errorText: "ACTION_NOT_POSSIBLE" }],
+      ["an output without an action id", { toolName: "send_reminder", state: "output-available", output: { ...output, action_id: "" } }],
+      ["an output that is not awaiting approval", { toolName: "create_invoice", state: "output-available", output: { ...output, status: "done" } }],
+    ])("ignores %s", (_case, call) => {
+      expect(pendingProposal(call)).toBeNull();
     });
   });
 });

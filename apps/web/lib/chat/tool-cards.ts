@@ -44,6 +44,7 @@ const FAILURES: Readonly<Record<string, string>> = {
   INVALID_INPUT: "The assistant asked in a way your books did not understand.",
   INVALID_OUTPUT: "Your books gave an answer that did not add up, so it was not used.",
   UNKNOWN_TOOL: "The assistant tried something it cannot do.",
+  ACTION_NOT_POSSIBLE: "This could not be prepared. Akonta explains why below.",
 };
 const GENERIC_FAILURE = "This could not be checked.";
 
@@ -55,6 +56,23 @@ const invoicesInput = z.object({ customer: z.string().optional(), overdue_only: 
 const invoicesOutput = z.object({ total_count: z.number().int(), total_due: moneySchema });
 const paymentsInput = periodInput.extend({ reference: z.string().optional(), payer: z.string().optional() });
 const paymentsOutput = z.object({ payments: z.array(z.unknown()), total_count: z.number().int() });
+const createInvoiceInput = z.object({ customer: z.string() });
+const sendReminderInput = z.object({ invoice_number: z.string() });
+
+/** What a write tool returns once it has stored a change for the owner to approve. */
+const proposalOutput = z.object({
+  status: z.literal("awaiting_approval"),
+  action_id: z.string().min(1),
+  summary: z.string().min(1),
+  expires_at: z.iso.datetime(),
+});
+
+/** A change waiting for the owner, as its approval card shows it. */
+export interface PendingProposal {
+  readonly actionId: string;
+  readonly summary: string;
+  readonly expiresAt: Date;
+}
 
 interface ToolWording {
   /** The card's title while running and once finished. */
@@ -108,6 +126,25 @@ const TOOLS: Readonly<Record<string, ToolWording>> = {
   },
 };
 
+const PROPOSAL_TOOLS: Readonly<Record<string, ToolWording>> = {
+  create_invoice: {
+    title(input, finished) {
+      const parsed = createInvoiceInput.safeParse(input);
+      const who = parsed.success ? ` for “${parsed.data.customer}”` : "";
+      return `${finished ? "Prepared" : "Preparing"} an invoice${who}`;
+    },
+    summary: (output) => proposalFrom(output)?.summary ?? null,
+  },
+  send_reminder: {
+    title(input, finished) {
+      const parsed = sendReminderInput.safeParse(input);
+      const which = parsed.success ? ` about ${parsed.data.invoice_number}` : "";
+      return `${finished ? "Prepared" : "Preparing"} a reminder${which}`;
+    },
+    summary: (output) => proposalFrom(output)?.summary ?? null,
+  },
+};
+
 const GENERIC_TOOL: ToolWording = {
   title: (_input, finished) => (finished ? "Checked your books" : "Checking your books"),
   summary: () => null,
@@ -115,7 +152,7 @@ const GENERIC_TOOL: ToolWording = {
 
 /** The card for one tool call, in any state useChat reports. */
 export function describeToolCall(call: ToolCallState): ToolCardView {
-  const wording = TOOLS[call.toolName] ?? GENERIC_TOOL;
+  const wording = TOOLS[call.toolName] ?? PROPOSAL_TOOLS[call.toolName] ?? GENERIC_TOOL;
   if (call.state === "output-error") {
     return {
       status: "failed",
@@ -127,6 +164,22 @@ export function describeToolCall(call: ToolCallState): ToolCardView {
     return { status: "done", title: wording.title(call.input, true), detail: wording.summary(call.output) };
   }
   return { status: "running", title: `${wording.title(call.input, false)}…`, detail: null };
+}
+
+/**
+ * The change a finished write tool call is waiting on the owner for, or null for any other call,
+ * one still running, or an output that is not a proposal we recognise.
+ */
+export function pendingProposal(call: ToolCallState): PendingProposal | null {
+  if (call.state !== "output-available" || !(call.toolName in PROPOSAL_TOOLS)) return null;
+  return proposalFrom(call.output);
+}
+
+function proposalFrom(output: unknown): PendingProposal | null {
+  const parsed = proposalOutput.safeParse(output);
+  if (!parsed.success) return null;
+  const { action_id, summary, expires_at } = parsed.data;
+  return { actionId: action_id, summary, expiresAt: new Date(expires_at) };
 }
 
 /** "this week", "on 3 Dec 2026", "from 1 Dec 2026 to 5 Dec 2026", or null without a period. */

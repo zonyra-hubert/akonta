@@ -24,6 +24,11 @@ export function formatDateTime(instant: Date): string {
   return `${dateFormat.format(instant)}, ${timeFormat.format(instant)}`;
 }
 
+/** The time of day in Ghana, e.g. "14:05". */
+export function formatTime(instant: Date): string {
+  return timeFormat.format(instant);
+}
+
 /** Today's calendar date in Ghana at `now`, as "2026-12-16". */
 export function isoDay(now: Date): string {
   return isoDayFormat.format(now);

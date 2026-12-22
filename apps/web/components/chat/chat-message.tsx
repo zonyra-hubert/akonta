@@ -1,9 +1,12 @@
 import type { UIMessage } from "ai";
+import { pendingProposal } from "@/lib/chat/tool-cards";
+import { ActionApprovalCard } from "./action-approval-card";
 import { ToolCallCard } from "./tool-call-card";
 
 /**
  * One message in the chat: the owner's question on the right; the assistant's tool cards, in the
- * order it used them, then its answer, on the left. Parts the chat does not use are skipped.
+ * order it used them, then its answer, on the left. A change the assistant prepared gets an
+ * approval card under its tool card. Parts the chat does not use are skipped.
  */
 export function ChatMessage({ message }: { message: UIMessage }) {
   const fromOwner = message.role === "user";
@@ -25,9 +28,11 @@ export function ChatMessage({ message }: { message: UIMessage }) {
           );
         }
         if (part.type === "dynamic-tool") {
+          const proposal = pendingProposal(part);
           return (
-            <div key={part.toolCallId} className="w-full max-w-[85%]">
+            <div key={part.toolCallId} className="flex w-full max-w-[85%] flex-col gap-2">
               <ToolCallCard call={part} />
+              {proposal && <ActionApprovalCard proposal={proposal} />}
             </div>
           );
         }

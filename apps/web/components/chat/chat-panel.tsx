@@ -3,7 +3,9 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { decideAgentActionAction } from "@/app/dashboard/chat/actions";
 import { MAX_CHAT_TURN_LENGTH } from "@/lib/chat/conversation";
+import { DecideActionProvider } from "./action-decisions-context";
 import { ChatMessage } from "./chat-message";
 
 /** Questions an owner can tap to get started; each maps onto one of the agent's tools. */
@@ -11,14 +13,16 @@ export const SUGGESTED_QUESTIONS = [
   "How much did I make today?",
   "Who still owes me money?",
   "Compare this week's sales with last week.",
+  "Remind whoever is most overdue to pay.",
 ] as const;
 
 const transport = new DefaultChatTransport({ api: "/api/chat" });
 
 /**
  * The chat with Akonta's finance agent. Tool cards appear as the agent checks the books, and the
- * answer follows once it is final. The conversation lives in the browser only; refreshing starts
- * a new one.
+ * answer follows once it is final. Changes it prepares (an invoice, a reminder) wait on an
+ * approval card for the owner. The conversation lives in the browser only; refreshing starts a
+ * new one.
  */
 export function ChatPanel() {
   const { messages, sendMessage, status, stop, error, regenerate, clearError } = useChat({ transport });
@@ -57,7 +61,7 @@ export function ChatPanel() {
         <div className="flex flex-col gap-3 rounded-xl border border-dashed border-stone-300 p-5">
           <p className="text-stone-600">
             Ask about your sales, payments or invoices. Akonta checks your books before it answers, and shows you what it
-            looked at.
+            looked at. It can also prepare an invoice or a payment reminder, which only happens once you approve it.
           </p>
           <ul className="flex flex-wrap gap-2">
             {SUGGESTED_QUESTIONS.map((question) => (
@@ -74,11 +78,13 @@ export function ChatPanel() {
           </ul>
         </div>
       ) : (
-        <ol aria-live="polite" aria-busy={busy} className="flex flex-col gap-5">
-          {messages.map((message) => (
-            <ChatMessage key={message.id} message={message} />
-          ))}
-        </ol>
+        <DecideActionProvider value={decideAgentActionAction}>
+          <ol aria-live="polite" aria-busy={busy} className="flex flex-col gap-5">
+            {messages.map((message) => (
+              <ChatMessage key={message.id} message={message} />
+            ))}
+          </ol>
+        </DecideActionProvider>
       )}
 
       {status === "submitted" && (

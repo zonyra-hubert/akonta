@@ -35,6 +35,33 @@ describe("ChatMessage", () => {
     );
   });
 
+  it("puts an approval card under a change the assistant prepared", () => {
+    const message: UIMessage = {
+      id: "m5",
+      role: "assistant",
+      parts: [
+        {
+          type: "dynamic-tool",
+          toolName: "create_invoice",
+          toolCallId: "t1",
+          state: "output-available",
+          input: { customer: "Kofi" },
+          output: {
+            status: "awaiting_approval",
+            action_id: "act_1",
+            summary: "Invoice Kofi Boateng GHS 250.00",
+            expires_at: "2099-01-01T10:15:00.000Z",
+          },
+        },
+        { type: "text", text: "It is ready for you to approve." },
+      ],
+    };
+    const words = text(renderToStaticMarkup(<ChatMessage message={message} />));
+    expect(words).toContain("Prepared an invoice for “Kofi” Invoice Kofi Boateng GHS 250.00 Waiting for your approval");
+    expect(words).toContain("Approve Decline Approve by 10:15.");
+    expect(words.endsWith("It is ready for you to approve.")).toBe(true);
+  });
+
   it("skips empty text and parts the chat does not use", () => {
     const message: UIMessage = {
       id: "m3",

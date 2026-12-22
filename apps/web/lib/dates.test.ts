@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { formatCalendarDate, formatDateTime, formatRecent, isoDay } from "./dates";
+import { formatCalendarDate, formatDateTime, formatRecent, formatTime, isoDay } from "./dates";
 
 const NOW = new Date("2026-12-16T14:00:00.000Z");
 
@@ -47,5 +47,12 @@ describe("calendar dates", () => {
   it("formats a day without moving it", () => {
     expect(formatCalendarDate("2026-12-31")).toBe("31 Dec 2026");
     expect(formatCalendarDate("2027-01-01")).toBe("1 Jan 2027");
+  });
+});
+
+describe("formatTime", () => {
+  it("shows the time of day in Ghana, on a 24-hour clock", () => {
+    expect(formatTime(new Date("2026-12-22T14:45:00.000Z"))).toBe("14:45");
+    expect(formatTime(new Date("2026-12-22T09:05:00.000Z"))).toBe("09:05");
   });
 });
