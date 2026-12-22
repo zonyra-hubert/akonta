@@ -43,10 +43,13 @@ export interface InvoiceForPayment {
   readonly number: string;
   readonly status: InvoiceStatus;
   readonly customerId: string;
+  readonly customerName: string;
   readonly customerEmail: string | null;
   readonly amountPesewas: number;
   readonly amountPaidPesewas: number;
   readonly currency: string;
+  /** A calendar date, as midnight UTC. */
+  readonly dueDate: Date | null;
   /** The link already out there, if the invoice has one that has not been paid. */
   readonly openLink: PaymentLink | null;
 }
@@ -130,7 +133,8 @@ export class PrismaInvoiceStore implements InvoiceStore {
         amountPesewas: true,
         amountPaidPesewas: true,
         currency: true,
-        customer: { select: { email: true } },
+        dueDate: true,
+        customer: { select: { name: true, email: true } },
         payments: { where: openLinkFilter, take: 1, select: linkColumns },
       },
     });
@@ -138,6 +142,7 @@ export class PrismaInvoiceStore implements InvoiceStore {
     const { customer, payments, ...invoice } = row;
     return {
       ...invoice,
+      customerName: customer.name,
       customerEmail: customer.email,
       openLink: payments[0] ? toPaymentLink(payments[0]) : null,
     };
@@ -197,7 +202,12 @@ export class InMemoryInvoiceStore implements InvoiceStore {
     const row = this.invoiceAt(businessId, invoiceId);
     if (!row) return null;
     const customer = this.customers.rows.find(({ id }) => id === row.customerId);
-    return { ...row, customerEmail: customer?.email ?? null, openLink: this.links.get(invoiceId) ?? null };
+    return {
+      ...row,
+      customerName: customer?.name ?? "",
+      customerEmail: customer?.email ?? null,
+      openLink: this.links.get(invoiceId) ?? null,
+    };
   }
 
   async savePaymentLink(link: NewPaymentLink): Promise<PaymentLink | null> {
