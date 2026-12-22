@@ -20,7 +20,11 @@ export {
 } from "./actions.js";
 export type {
   AgentDataSource,
+  CustomerMatch,
+  CustomerPage,
+  CustomerQuery,
   FoundPayment,
+  InvoiceSummary,
   PaymentPage,
   PaymentQuery,
   UnpaidInvoice,

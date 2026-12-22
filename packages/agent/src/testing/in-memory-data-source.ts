@@ -2,7 +2,10 @@ import { InvoiceStatus } from "@akonta/db";
 import type { DateRange } from "@akonta/ledger";
 import type {
   AgentDataSource,
+  CustomerPage,
+  CustomerQuery,
   FoundPayment,
+  InvoiceSummary,
   PaymentPage,
   PaymentQuery,
   UnpaidInvoice,
@@ -63,6 +66,34 @@ export class InMemoryAgentDataSource implements AgentDataSource {
     return {
       payments: matches.slice(0, query.limit).map((payment) => this.toFoundPayment(payment)),
       totalCount: matches.length,
+    };
+  }
+
+  async findCustomers(businessId: string, query: CustomerQuery): Promise<CustomerPage> {
+    this.calls.push({ method: "findCustomers", businessId });
+    const matches = this.fixture.customers
+      .filter((customer) => customer.businessId === businessId && this.customerMatches(customer.key, query.search))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.key.localeCompare(b.key));
+    return {
+      customers: matches.slice(0, query.limit).map(({ key, name, email }) => ({ id: key, name, email })),
+      totalCount: matches.length,
+    };
+  }
+
+  async findInvoice(businessId: string, number: string): Promise<InvoiceSummary | null> {
+    this.calls.push({ method: "findInvoice", businessId });
+    const invoice = this.fixture.invoices.find((row) => row.businessId === businessId && row.number === number);
+    if (!invoice) return null;
+    const customer = this.customer(invoice.customer);
+    return {
+      id: `${invoice.businessId}:${invoice.number}`,
+      number: invoice.number,
+      status: invoice.status,
+      customerName: customer.name,
+      customerEmail: customer.email,
+      amountPesewas: invoice.amountPesewas,
+      amountPaidPesewas: invoice.amountPaidPesewas,
+      dueDate: invoice.dueDate,
     };
   }
 

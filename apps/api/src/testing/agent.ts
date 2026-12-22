@@ -46,6 +46,14 @@ export function fakeAgentData() {
       businessesAsked.push(businessId);
       return { payments: [], totalCount: 0 };
     },
+    async findCustomers(businessId) {
+      businessesAsked.push(businessId);
+      return { customers: [], totalCount: 0 };
+    },
+    async findInvoice(businessId) {
+      businessesAsked.push(businessId);
+      return null;
+    },
   };
   return { data, businessesAsked };
 }

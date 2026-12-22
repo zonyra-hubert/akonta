@@ -1,4 +1,4 @@
-import { PaymentStatus } from "@akonta/db";
+import { InvoiceStatus, PaymentStatus } from "@akonta/db";
 import { describe, expect, it } from "vitest";
 import type { AgentDataSource } from "../data-source.js";
 import { BUSINESS_A, BUSINESS_B, FIXTURE_NOW } from "./fixture.js";
@@ -153,6 +153,65 @@ export function describeDataSourceContract(name: string, source: () => AgentData
     it("reports what is not known yet as null", async () => {
       const page = await source().findPayments(BUSINESS_A, { reference: "AKN-1004", limit: 1 });
       expect(page.payments[0]).toMatchObject({ customerName: null, invoiceNumber: null, paidAt: null });
+    });
+  });
+
+  describe(`${name}: findCustomers`, () => {
+    const names = async (search: string, businessId = BUSINESS_A, limit = 10) =>
+      (await source().findCustomers(businessId, { search, limit })).customers.map((customer) => customer.name);
+
+    it("finds customers by part of their name or email, ignoring case, in name order", async () => {
+      expect(await names("KOFI")).toEqual(["Kofi Boateng"]);
+      expect(await names("@example.com")).toEqual(["Ama Mensah", "Kofi Boateng"]);
+      expect(await names("o")).toEqual(["Ama Mensah", "Esi Owusu", "Kofi Boateng"]);
+    });
+
+    it("describes each customer", async () => {
+      const page = await source().findCustomers(BUSINESS_A, { search: "esi", limit: 5 });
+      expect(page.customers).toEqual([{ id: expect.any(String), name: "Esi Owusu", email: null }]);
+      expect(page.totalCount).toBe(1);
+    });
+
+    it("counts every match even when it returns fewer", async () => {
+      const page = await source().findCustomers(BUSINESS_A, { search: "o", limit: 1 });
+      expect(page.customers.map((customer) => customer.name)).toEqual(["Ama Mensah"]);
+      expect(page.totalCount).toBe(3);
+    });
+
+    it("never finds another business's customers", async () => {
+      expect(await names("ama", BUSINESS_B)).toEqual(["Ama Mensah"]);
+      expect(await names("kofi", BUSINESS_B)).toEqual([]);
+      const [a] = (await source().findCustomers(BUSINESS_A, { search: "ama", limit: 1 })).customers;
+      const [b] = (await source().findCustomers(BUSINESS_B, { search: "ama", limit: 1 })).customers;
+      expect(a?.id).not.toBe(b?.id);
+    });
+  });
+
+  describe(`${name}: findInvoice`, () => {
+    it("finds an invoice by its exact number, in any status", async () => {
+      expect(await source().findInvoice(BUSINESS_A, "INV-0002")).toEqual({
+        id: expect.any(String),
+        number: "INV-0002",
+        status: InvoiceStatus.OPEN,
+        customerName: "Kofi Boateng",
+        customerEmail: "kofi@example.com",
+        amountPesewas: 30_000,
+        amountPaidPesewas: 10_000,
+        dueDate: "2026-12-25",
+      });
+      expect((await source().findInvoice(BUSINESS_A, "INV-0004"))?.status).toBe(InvoiceStatus.PAID);
+      expect((await source().findInvoice(BUSINESS_A, "INV-0003"))?.dueDate).toBeNull();
+    });
+
+    it("answers null for a number it does not have, or only part of one", async () => {
+      expect(await source().findInvoice(BUSINESS_A, "INV-9999")).toBeNull();
+      expect(await source().findInvoice(BUSINESS_A, "INV-000")).toBeNull();
+    });
+
+    it("never finds another business's invoice", async () => {
+      const invoice = await source().findInvoice(BUSINESS_B, "INV-0001");
+      expect(invoice?.amountPesewas).toBe(99_900);
+      expect(await source().findInvoice(BUSINESS_B, "INV-0002")).toBeNull();
     });
   });
 }

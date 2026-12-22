@@ -1,4 +1,4 @@
-import type { PaymentStatus } from "@akonta/db";
+import type { InvoiceStatus, PaymentStatus } from "@akonta/db";
 import type { DateRange } from "@akonta/ledger";
 
 /**
@@ -20,6 +20,15 @@ export interface AgentDataSource {
 
   /** Payments matching every filter given, newest first. */
   findPayments(businessId: string, query: PaymentQuery): Promise<PaymentPage>;
+
+  /**
+   * Customers whose name or email contains `search`, ignoring case, in name order. How write
+   * tools turn "invoice Ama" into one customer, or find that it could be several.
+   */
+  findCustomers(businessId: string, query: CustomerQuery): Promise<CustomerPage>;
+
+  /** The invoice with exactly this number ("INV-0002"), in any status, or null. */
+  findInvoice(businessId: string, number: string): Promise<InvoiceSummary | null>;
 }
 
 export interface UnpaidInvoiceQuery {
@@ -89,4 +98,37 @@ export interface PaymentPage {
   readonly payments: readonly FoundPayment[];
   /** How many payments match, which can be more than were returned. */
   readonly totalCount: number;
+}
+
+export interface CustomerQuery {
+  /** Case-insensitive part of the customer's name or email. */
+  readonly search: string;
+  /** Most customers to return. The count still covers every match. */
+  readonly limit: number;
+}
+
+/** A customer, as a write tool needs to name and address them. */
+export interface CustomerMatch {
+  readonly id: string;
+  readonly name: string;
+  readonly email: string | null;
+}
+
+export interface CustomerPage {
+  readonly customers: readonly CustomerMatch[];
+  /** How many customers match, which can be more than were returned. */
+  readonly totalCount: number;
+}
+
+/** One invoice in any status, as a write tool needs to decide whether to act on it. */
+export interface InvoiceSummary {
+  readonly id: string;
+  readonly number: string;
+  readonly status: InvoiceStatus;
+  readonly customerName: string;
+  readonly customerEmail: string | null;
+  readonly amountPesewas: number;
+  readonly amountPaidPesewas: number;
+  /** A calendar date ("2026-12-31"), or null when the invoice has no due date. */
+  readonly dueDate: string | null;
 }

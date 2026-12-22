@@ -2,7 +2,10 @@ import { InvoiceStatus, type Prisma, type PrismaClient } from "@akonta/db";
 import { PrismaLedgerReportRepository, createLedgerReports, type DateRange, type LedgerReports } from "@akonta/ledger";
 import type {
   AgentDataSource,
+  CustomerPage,
+  CustomerQuery,
   FoundPayment,
+  InvoiceSummary,
   PaymentPage,
   PaymentQuery,
   UnpaidInvoice,
@@ -88,6 +91,44 @@ export class PrismaAgentDataSource implements AgentDataSource {
       this.db.payment.count({ where }),
     ]);
     return { payments: rows.map(toFoundPayment), totalCount };
+  }
+
+  async findCustomers(businessId: string, query: CustomerQuery): Promise<CustomerPage> {
+    const where = { businessId, ...customerMatching(query.search) };
+    const [customers, totalCount] = await this.db.$transaction([
+      this.db.customer.findMany({
+        where,
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+        take: query.limit,
+        select: { id: true, name: true, email: true },
+      }),
+      this.db.customer.count({ where }),
+    ]);
+    return { customers, totalCount };
+  }
+
+  async findInvoice(businessId: string, number: string): Promise<InvoiceSummary | null> {
+    // (business_id, number) is unique, so this is an index lookup.
+    const row = await this.db.invoice.findUnique({
+      where: { businessId_number: { businessId, number } },
+      select: {
+        id: true,
+        number: true,
+        status: true,
+        amountPesewas: true,
+        amountPaidPesewas: true,
+        dueDate: true,
+        customer: { select: { name: true, email: true } },
+      },
+    });
+    if (!row) return null;
+    const { customer, dueDate, ...invoice } = row;
+    return {
+      ...invoice,
+      customerName: customer.name,
+      customerEmail: customer.email,
+      dueDate: dueDate === null ? null : isoDay(dueDate),
+    };
   }
 }
 
