@@ -9,6 +9,8 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "evals": "turbo run build --filter=@akonta/eval-runner && cd evals && python3 -m akonta_evals",
+    "evals:test": "python3 -m pytest evals",
     "db:generate": "pnpm --filter @akonta/db generate",
     "db:migrate": "pnpm --filter @akonta/db migrate:dev",
     "db:deploy": "pnpm --filter @akonta/db migrate:deploy",
