@@ -16,3 +16,5 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+# Eval run reports (pnpm evals)
+evals/results/
