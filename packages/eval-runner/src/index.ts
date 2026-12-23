@@ -13,3 +13,4 @@ export {
   type BooksPayment,
   type BooksRevenue,
 } from "./books.js";
+export { SeededAgentDataSource } from "./seeded-data-source.js";
