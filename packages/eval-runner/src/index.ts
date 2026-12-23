@@ -25,3 +25,4 @@ export {
   type EvalToolCall,
   type ParsedLine,
 } from "./protocol.js";
+export { createQuestionRunner, type QuestionRunner, type QuestionRunnerOptions } from "./run-question.js";
