@@ -27,8 +27,10 @@ packages/
   agent/      the finance agent: Zod-typed read-only tools and the Claude tool-use loop
   paystack/   typed Paystack API client and webhook signature/event helpers
   service-auth/ short-lived tokens the web app uses to call the API for a user
+  eval-runner/ runs the real agent over seeded books for the eval suite
   mcp/        paystack-mcp server
   tsconfig/   shared TypeScript configs
+evals/        Python eval suite: questions with known answers, scored pass/fail
 ```
 
 ## Getting started
@@ -201,6 +203,18 @@ Set `TEST_REDIS_URL` as well to run the end-to-end test that sends a signed webh
 TEST_DATABASE_URL=postgresql://akonta:akonta@localhost:5432/akonta_test \
 TEST_REDIS_URL=redis://localhost:6379/15 pnpm test
 ```
+
+## Evals
+
+How often does the agent get it right? `pnpm evals` asks the real agent (same prompt, tools, loop and guardrail as `/v1/chat`) 20 questions about a seeded caterer's books and scores every answer pass or fail: right amounts and counts, the right invoices, nothing from another business, no figures it worked out itself, and polite refusals for what it cannot do. Needs Python 3.11+ and `ANTHROPIC_API_KEY`.
+
+```bash
+python3 -m pip install -r evals/requirements.txt
+pnpm evals                 # score the agent; --model <id> to compare models
+pnpm evals:test            # the suite's own tests, offline
+```
+
+See [evals/](./evals/README.md) for the cases, the scoring rules and how to add a case.
 
 ## Scope
 
