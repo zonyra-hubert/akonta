@@ -14,3 +14,14 @@ export {
   type BooksRevenue,
 } from "./books.js";
 export { SeededAgentDataSource } from "./seeded-data-source.js";
+export {
+  MAX_QUESTION_LENGTH,
+  evalRequestSchema,
+  formatResultLine,
+  parseRequestLine,
+  type EvalErrorCode,
+  type EvalRequest,
+  type EvalResult,
+  type EvalToolCall,
+  type ParsedLine,
+} from "./protocol.js";
