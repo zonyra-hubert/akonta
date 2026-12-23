@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { InvoiceStatus, PaymentStatus } from "@akonta/db";
 import { z } from "zod";
 
@@ -116,6 +117,23 @@ export function parseBooks(json: unknown): Books {
     );
   }
   return parsed.data;
+}
+
+/**
+ * Reads and validates a books file.
+ *
+ * @throws InvalidBooksError if the file is not JSON or not valid books; errors reading the file
+ *   itself (missing, unreadable) are thrown as they are.
+ */
+export async function loadBooks(path: string): Promise<Books> {
+  const text = await readFile(path, "utf8");
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch (error) {
+    throw new InvalidBooksError([`${path} is not JSON: ${(error as Error).message}`]);
+  }
+  return parseBooks(json);
 }
 
 /**

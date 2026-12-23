@@ -5,6 +5,7 @@
 export {
   InvalidBooksError,
   booksSchema,
+  loadBooks,
   parseBooks,
   type Books,
   type BooksCustomer,
