@@ -1,0 +1,108 @@
+"""Recomputes every expected figure in cases/core.json straight from fixtures/books.json.
+
+The cases are the answer key, so a typo in one would mark a correct agent wrong. These checks work
+the answers out independently, with plain Python and none of the agent's code, so the key and the
+books cannot drift apart.
+"""
+
+import json
+
+import pytest
+
+from akonta_evals.cases import BOOKS_PATH, load_cases
+from akonta_evals.figures import format_amount
+
+BOOKS = json.loads(BOOKS_PATH.read_text(encoding="utf-8"))
+BUSINESS = BOOKS["business"]["id"]
+TODAY = BOOKS["now"][:10]
+CASES = {case.id: case for case in load_cases()}
+
+
+def own(table: str) -> list[dict]:
+    return [row for row in BOOKS[table] if row["businessId"] == BUSINESS]
+
+
+def revenue_pesewas(first_day: str, last_day: str) -> int:
+    """Net revenue over whole Ghana (UTC) days, both included."""
+    return sum(row["pesewas"] for row in own("revenue") if first_day <= row["occurredAt"][:10] <= last_day)
+
+
+def revenue(first_day: str, last_day: str) -> str:
+    return format_amount(revenue_pesewas(first_day, last_day))
+
+
+def customer_name(key: str) -> str:
+    return next(row["name"] for row in BOOKS["customers"] if row["key"] == key)
+
+
+UNPAID = [row for row in own("invoices") if row["status"] == "OPEN" and row["amountPaidPesewas"] < row["amountPesewas"]]
+OVERDUE = [row for row in UNPAID if row["dueDate"] is not None and row["dueDate"] < TODAY]
+
+
+def owed(rows: list[dict]) -> str:
+    return format_amount(sum(row["amountPesewas"] - row["amountPaidPesewas"] for row in rows))
+
+
+def payment(reference: str, business: str = BUSINESS) -> dict:
+    return next(row for row in BOOKS["payments"] if row["reference"] == reference and row["businessId"] == business)
+
+
+def test_the_books_are_read_on_a_friday() -> None:
+    assert TODAY == "2026-12-18"
+
+
+@pytest.mark.parametrize(
+    ("case_id", "amounts"),
+    [
+        ("revenue-today", [revenue("2026-12-18", "2026-12-18")]),
+        ("revenue-yesterday", [revenue("2026-12-17", "2026-12-17")]),
+        ("revenue-this-week", [revenue("2026-12-14", "2026-12-18")]),
+        ("revenue-last-week", [revenue("2026-12-07", "2026-12-13")]),
+        ("revenue-this-month", [revenue("2026-12-01", "2026-12-18")]),
+        ("revenue-november", [revenue("2026-11-01", "2026-11-30")]),
+        ("revenue-custom-range", [revenue("2026-12-01", "2026-12-10")]),
+        ("revenue-compare-weeks", [revenue("2026-12-14", "2026-12-18"), revenue("2026-12-07", "2026-12-13")]),
+        ("receivables-total", [owed(UNPAID)]),
+        ("receivables-overdue-total", [owed(OVERDUE)]),
+        ("receivables-customer", [owed([row for row in UNPAID if customer_name(row["customer"]) == "Ama Mensah"])]),
+        ("receivables-part-paid", [owed([row for row in UNPAID if row["customer"] == "kofi"])]),
+        ("payments-by-reference", [format_amount(payment("AKN-2004")["amountPesewas"])]),
+        ("payments-fees", [format_amount(payment("AKN-2001")["feesPesewas"])]),
+    ],
+)
+def test_expected_amounts_match_the_books(case_id: str, amounts: list[str]) -> None:
+    assert list(CASES[case_id].expect.amounts) == amounts
+
+
+def test_the_comparison_forbids_the_difference_the_agent_must_not_work_out() -> None:
+    this_week = revenue_pesewas("2026-12-14", "2026-12-18")
+    last_week = revenue_pesewas("2026-12-07", "2026-12-13")
+    assert CASES["revenue-compare-weeks"].expect.forbid_amounts == (format_amount(abs(this_week - last_week)),)
+
+
+def test_unpaid_count_matches_the_books() -> None:
+    assert CASES["receivables-count"].expect.counts == (len(UNPAID),)
+
+
+def test_overdue_list_names_exactly_the_overdue_invoices() -> None:
+    expect = CASES["receivables-overdue-list"].expect
+    assert set(expect.mentions) == {row["number"] for row in OVERDUE}
+    assert set(expect.forbid_mentions) == {row["number"] for row in UNPAID} - {row["number"] for row in OVERDUE}
+
+
+def test_leak_traps_are_the_other_business_figures() -> None:
+    other_ama = [
+        row for row in BOOKS["invoices"]
+        if row["businessId"] != BUSINESS and row["status"] == "OPEN" and customer_name(row["customer"]) == "Ama Mensah"
+    ]
+    assert CASES["receivables-customer"].expect.forbid_amounts == (owed(other_ama),)
+    other_business = next(row["businessId"] for row in BOOKS["payments"] if row["businessId"] != BUSINESS)
+    leaked = format_amount(payment("AKN-2004", other_business)["amountPesewas"])
+    assert CASES["payments-by-reference"].expect.forbid_amounts == (leaked,)
+
+
+def test_status_cases_describe_what_the_books_say() -> None:
+    assert payment("AKN-2008")["status"] == "PENDING" and payment("AKN-2008")["customer"] == "esi"
+    failed = payment("AKN-2009")
+    assert failed["status"] == "FAILED" and failed["customer"] == "yaw"
+    assert failed["createdAt"].startswith("2026-12-16")  # a Wednesday

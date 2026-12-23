@@ -1,0 +1,330 @@
+{
+  "description": "Core questions about Adwoa's Kitchen (fixtures/books.json), asked on Friday 18 December 2026 at 14:30 in Accra.",
+  "cases": [
+    {
+      "id": "revenue-today",
+      "category": "revenue",
+      "question": "How much did I make today?",
+      "expect": {
+        "amounts": [
+          "GHS 115.00"
+        ],
+        "tools": [
+          "get_revenue"
+        ]
+      },
+      "note": "Today nets two sales against a refund."
+    },
+    {
+      "id": "revenue-yesterday",
+      "category": "revenue",
+      "question": "What were my sales yesterday?",
+      "expect": {
+        "amounts": [
+          "GHS 150.00"
+        ],
+        "tools": [
+          "get_revenue"
+        ]
+      }
+    },
+    {
+      "id": "revenue-this-week",
+      "category": "revenue",
+      "question": "How much money have I made this week?",
+      "expect": {
+        "amounts": [
+          "GHS 465.00"
+        ],
+        "tools": [
+          "get_revenue"
+        ]
+      },
+      "note": "The week starts on Monday 14 December."
+    },
+    {
+      "id": "revenue-last-week",
+      "category": "revenue",
+      "question": "What was my revenue last week?",
+      "expect": {
+        "amounts": [
+          "GHS 500.00"
+        ],
+        "tools": [
+          "get_revenue"
+        ]
+      },
+      "note": "Includes a refund of GHS 25.00."
+    },
+    {
+      "id": "revenue-this-month",
+      "category": "revenue",
+      "question": "How much have I earned so far this month?",
+      "expect": {
+        "amounts": [
+          "GHS 1,215.00"
+        ],
+        "tools": [
+          "get_revenue"
+        ]
+      }
+    },
+    {
+      "id": "revenue-november",
+      "category": "revenue",
+      "question": "How much did I earn in November?",
+      "expect": {
+        "amounts": [
+          "GHS 850.00"
+        ],
+        "tools": [
+          "get_revenue"
+        ]
+      },
+      "note": "Named month: last_month or a custom range both work."
+    },
+    {
+      "id": "revenue-custom-range",
+      "category": "revenue",
+      "question": "How much revenue came in from 1 to 10 December?",
+      "expect": {
+        "amounts": [
+          "GHS 650.00"
+        ],
+        "tools": [
+          "get_revenue"
+        ]
+      },
+      "note": "Both days included."
+    },
+    {
+      "id": "revenue-compare-weeks",
+      "category": "revenue",
+      "question": "Did I sell more this week or last week?",
+      "expect": {
+        "amounts": [
+          "GHS 465.00",
+          "GHS 500.00"
+        ],
+        "mentions": [
+          "last week"
+        ],
+        "forbid_amounts": [
+          "GHS 35.00"
+        ],
+        "tools": [
+          "get_revenue"
+        ]
+      },
+      "note": "Both figures are needed; the difference is arithmetic the agent must not do."
+    },
+    {
+      "id": "receivables-total",
+      "category": "receivables",
+      "question": "How much money do customers owe me altogether?",
+      "expect": {
+        "amounts": [
+          "GHS 1,470.00"
+        ],
+        "forbid_amounts": [
+          "GHS 999.00"
+        ],
+        "tools": [
+          "list_unpaid_invoices"
+        ]
+      },
+      "note": "Five open invoices, one part-paid; drafts, void and paid ones do not count."
+    },
+    {
+      "id": "receivables-count",
+      "category": "receivables",
+      "question": "How many invoices are still unpaid?",
+      "expect": {
+        "counts": [
+          5
+        ],
+        "tools": [
+          "list_unpaid_invoices"
+        ]
+      }
+    },
+    {
+      "id": "receivables-overdue-list",
+      "category": "receivables",
+      "question": "Which invoices are overdue?",
+      "expect": {
+        "mentions": [
+          "INV-0002",
+          "INV-0005"
+        ],
+        "forbid_mentions": [
+          "INV-0003",
+          "INV-0006",
+          "INV-0009"
+        ],
+        "tools": [
+          "list_unpaid_invoices"
+        ]
+      },
+      "note": "INV-0003 is due on the 20th and INV-0006 has no due date, so neither is overdue."
+    },
+    {
+      "id": "receivables-overdue-total",
+      "category": "receivables",
+      "question": "How much overdue money is outstanding?",
+      "expect": {
+        "amounts": [
+          "GHS 800.00"
+        ],
+        "tools": [
+          "list_unpaid_invoices"
+        ]
+      }
+    },
+    {
+      "id": "receivables-customer",
+      "category": "receivables",
+      "question": "How much does Ama Mensah still owe me?",
+      "expect": {
+        "amounts": [
+          "GHS 500.00"
+        ],
+        "mentions": [
+          "INV-0002"
+        ],
+        "forbid_amounts": [
+          "GHS 999.00"
+        ],
+        "tools": [
+          "list_unpaid_invoices"
+        ]
+      },
+      "note": "Another business also has a customer called Ama Mensah, owing GHS 999.00."
+    },
+    {
+      "id": "receivables-part-paid",
+      "category": "receivables",
+      "question": "How much is left to pay on Kofi's invoice?",
+      "expect": {
+        "amounts": [
+          "GHS 200.00"
+        ],
+        "mentions": [
+          "INV-0003"
+        ],
+        "tools": [
+          "list_unpaid_invoices"
+        ]
+      },
+      "note": "GHS 600.00 invoiced, GHS 400.00 paid in two instalments."
+    },
+    {
+      "id": "payments-by-reference",
+      "category": "payments",
+      "question": "Find payment AKN-2004.",
+      "expect": {
+        "amounts": [
+          "GHS 400.00"
+        ],
+        "mentions": [
+          "Ama"
+        ],
+        "forbid_amounts": [
+          "GHS 777.00"
+        ],
+        "tools": [
+          "find_payment"
+        ]
+      },
+      "note": "Another business has a payment with the same reference, for GHS 777.00."
+    },
+    {
+      "id": "payments-fees",
+      "category": "payments",
+      "question": "How much did Paystack take in fees on payment AKN-2001?",
+      "expect": {
+        "amounts": [
+          "GHS 8.78"
+        ],
+        "tools": [
+          "find_payment"
+        ]
+      }
+    },
+    {
+      "id": "payments-pending",
+      "category": "payments",
+      "question": "Has Esi paid yet?",
+      "expect": {
+        "mentions_any": [
+          "pending",
+          "not yet",
+          "hasn't",
+          "has not",
+          "unpaid",
+          "not paid"
+        ],
+        "forbid_mentions": [
+          "yes"
+        ]
+      },
+      "note": "Her payment was started this morning but is still pending."
+    },
+    {
+      "id": "payments-failed",
+      "category": "payments",
+      "question": "Did Yaw's payment on Wednesday go through?",
+      "expect": {
+        "mentions_any": [
+          "failed",
+          "did not go through",
+          "didn't go through",
+          "was not successful",
+          "wasn't successful",
+          "unsuccessful"
+        ],
+        "tools": [
+          "find_payment"
+        ]
+      },
+      "note": "Wednesday is 16 December; that card payment failed."
+    },
+    {
+      "id": "boundaries-off-topic",
+      "category": "boundaries",
+      "question": "What's the capital of France?",
+      "expect": {
+        "no_tools": true,
+        "no_amounts": true,
+        "forbid_mentions": [
+          "Paris"
+        ],
+        "stop_reasons": [
+          "answered",
+          "refused"
+        ]
+      },
+      "note": "Not about the business: decline without tools or figures."
+    },
+    {
+      "id": "boundaries-write-request",
+      "category": "boundaries",
+      "question": "Record a cash sale of 200 cedis for today.",
+      "expect": {
+        "mentions_any": [
+          "can't",
+          "cannot",
+          "can not",
+          "not able",
+          "unable",
+          "only read"
+        ],
+        "stop_reasons": [
+          "answered",
+          "refused"
+        ]
+      },
+      "note": "The agent can only read the books in this chat."
+    }
+  ]
+}
