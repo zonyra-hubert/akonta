@@ -26,3 +26,5 @@ export {
   type ParsedLine,
 } from "./protocol.js";
 export { createQuestionRunner, type QuestionRunner, type QuestionRunnerOptions } from "./run-question.js";
+export { RunnerConfigError, USAGE, loadRunnerConfig, type RunnerConfig } from "./config.js";
+export { processLines } from "./process-lines.js";
