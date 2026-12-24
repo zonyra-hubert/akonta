@@ -10,7 +10,19 @@ def make_case(**expect: Any) -> Case:
     return Case.model_validate({"id": "c", "category": "revenue", "question": "q", "expect": expect})
 
 
-def answered(answer: str, *, stop_reason: str = "answered", tools: tuple[tuple[str, bool], ...] = (), **extra: Any) -> Answered:
+def answered(
+    answer: str,
+    *,
+    stop_reason: str = "answered",
+    tools: tuple[tuple[str, bool], ...] = (),
+    returned: tuple[int, ...] = (),
+    **extra: Any,
+) -> Answered:
+    """A finished run. `returned` lists the amounts (pesewas) its successful tool calls gave back;
+    with no tools named, they come from one get_revenue call."""
+    if returned and not tools:
+        tools = (("get_revenue", True),)
+    output = {"amounts": [{"pesewas": p, "formatted": f"GHS {p // 100:,}.{p % 100:02d}"} for p in returned]}
     return Answered.model_validate(
         {
             "id": "c",
@@ -19,7 +31,9 @@ def answered(answer: str, *, stop_reason: str = "answered", tools: tuple[tuple[s
             "stopReason": stop_reason,
             "steps": 2,
             "corrections": 0,
-            "toolCalls": [{"name": name, "input": {}, "ok": ok} for name, ok in tools],
+            "toolCalls": [
+                {"name": name, "input": {}, "ok": ok, **({"output": output} if ok else {})} for name, ok in tools
+            ],
             "usage": {"inputTokens": 1, "outputTokens": 1},
             "durationMs": 1,
             **extra,
@@ -40,12 +54,12 @@ class TestMentions:
 class TestScore:
     def test_passes_when_every_check_holds(self) -> None:
         case = make_case(amounts=["GHS 115.00"], tools=["get_revenue"])
-        verdict = score(case, answered("You made GH₵115 today.", tools=(("get_revenue", True),)))
+        verdict = score(case, answered("You made GH₵115 today.", tools=(("get_revenue", True),), returned=(11500,)))
         assert verdict.passed and verdict.failures == ()
         assert verdict.outcome == "answered"
 
     def test_fails_a_missing_amount_and_says_what_was_stated(self) -> None:
-        verdict = score(make_case(amounts=["GHS 115.00"]), answered("You made GHS 120.00 today."))
+        verdict = score(make_case(amounts=["GHS 115.00"]), answered("You made GHS 120.00 today.", returned=(12000,)))
         assert not verdict.passed
         assert verdict.failures == ("missing amount GHS 115.00 (stated: GHS 120.00)",)
 
@@ -54,7 +68,7 @@ class TestScore:
         assert verdict.failures == ("states forbidden amount GHS 777.00 as '777 cedis'",)
 
     def test_fails_any_amount_when_none_is_allowed(self) -> None:
-        verdict = score(make_case(no_amounts=True), answered("I can't record a sale of GHS 200.00."))
+        verdict = score(make_case(no_amounts=True), answered("I can't record a sale of GHS 200.00.", returned=(20000,)))
         assert verdict.failures == ("states amounts when it should state none: GHS 200.00",)
 
     def test_checks_counts_in_digits_or_words(self) -> None:
@@ -74,7 +88,7 @@ class TestScore:
 
     def test_requires_tools_to_have_succeeded(self) -> None:
         case = make_case(tools=["get_revenue"])
-        verdict = score(case, answered("GHS 1.00", tools=(("get_revenue", False),)))
+        verdict = score(case, answered("I could not check.", tools=(("get_revenue", False),)))
         assert verdict.failures == ("never called get_revenue successfully (called: get_revenue)",)
 
     def test_fails_tool_calls_when_none_are_allowed(self) -> None:
@@ -91,6 +105,21 @@ class TestScore:
             "missing amount GHS 115.00 (stated: none)",
         )
 
+    def test_fails_an_amount_no_tool_returned_and_records_it(self) -> None:
+        verdict = score(make_case(amounts=["GHS 115.00"]), answered("GHS 115.00, so about GHS 600.00 a week.", returned=(11500,)))
+        assert verdict.failures == ("states GHS 600.00, which no tool returned and the question does not mention",)
+        assert verdict.hallucinated == ("GHS 600.00",)
+        assert verdict.shown
+
+    def test_reports_a_made_up_amount_the_case_forbids_only_once(self) -> None:
+        verdict = score(make_case(forbid_amounts=["GHS 35.00"]), answered("You made GHS 35.00 less.", returned=(11500,)))
+        assert verdict.failures == ("states forbidden amount GHS 35.00 as 'GHS 35.00'",)
+        assert verdict.hallucinated == ("GHS 35.00",)
+
+    def test_a_withheld_answer_is_not_shown_and_hallucinates_nothing(self) -> None:
+        verdict = score(make_case(counts=[1]), answered("", stop_reason="ungrounded"))
+        assert not verdict.shown and verdict.hallucinated == ()
+
     def test_allows_other_endings_when_the_case_does(self) -> None:
         case = make_case(no_amounts=True, stop_reasons=["answered", "refused"])
         assert score(case, answered("", stop_reason="refused")).passed
@@ -106,7 +135,7 @@ class TestScore:
 @pytest.mark.parametrize("passed", [True, False])
 def test_describe_lists_failures_and_the_answer(passed: bool) -> None:
     case = make_case(amounts=["GHS 115.00"])
-    verdict = score(case, answered("GHS 115.00" if passed else "GHS 1.00"))
+    verdict = score(case, answered("GHS 115.00" if passed else "GHS 1.00", returned=(11500, 100)))
     text = describe(verdict)
     assert text.startswith("PASS c" if passed else "FAIL c")
     assert ("answer: GHS 1.00" in text) is not passed

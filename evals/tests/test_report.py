@@ -21,6 +21,14 @@ def answered(case_id: str, answer: str) -> Answered:
             "stopReason": "answered",
             "steps": 2,
             "corrections": 0,
+            "toolCalls": [
+                {
+                    "name": "get_revenue",
+                    "input": {"period": "today"},
+                    "ok": True,
+                    "output": {"revenue": {"pesewas": 11500, "formatted": "GHS 115.00"}},
+                }
+            ],
             "usage": {"inputTokens": 1_000, "outputTokens": 50},
             "durationMs": 1_500,
         }
@@ -54,7 +62,10 @@ def test_formats_the_score_categories_and_every_failure() -> None:
     assert text.splitlines()[0] == "Akonta evals: 1/3 passed (33%) with claude-test"
     assert "  revenue     1/2     50%\n  payments    0/1      0%" in text
     assert "tokens: 2,000 in, 100 out; time: 3.5 s" in text
-    assert "FAIL b [answered]\n  - missing amount GHS 115.00 (stated: GHS 120.00)\n  answer: GHS 120.00" in text
+    assert (
+        "FAIL b [answered]\n  - missing amount GHS 115.00 (stated: GHS 120.00)\n"
+        "  - states GHS 120.00, which no tool returned and the question does not mention\n  answer: GHS 120.00"
+    ) in text
     assert "FAIL c [timeout]\n  - no answer: timeout: slow" in text
 
 
@@ -65,4 +76,8 @@ def test_writes_every_verdict_as_json(tmp_path: Path) -> None:
     assert (saved["passed"], saved["total"], saved["accuracy"]) == (1, 3, 0.3333)
     assert saved["by_category"]["payments"] == {"passed": 0, "total": 1, "accuracy": 0.0}
     assert [verdict["case_id"] for verdict in saved["verdicts"]] == ["a", "b", "c"]
-    assert saved["verdicts"][1]["failures"] == ["missing amount GHS 115.00 (stated: GHS 120.00)"]
+    assert saved["verdicts"][1]["failures"] == [
+        "missing amount GHS 115.00 (stated: GHS 120.00)",
+        "states GHS 120.00, which no tool returned and the question does not mention",
+    ]
+    assert saved["verdicts"][1]["hallucinated"] == ["GHS 120.00"]

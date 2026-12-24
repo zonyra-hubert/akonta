@@ -9,7 +9,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from .figures import find_amounts, find_counts, parse_amount
+from .figures import Amount, find_amounts, find_counts, parse_amount
+from .hallucinations import is_shown, ungrounded_amounts
 from .models import Answered, Case, Failed
 
 _QUOTES = str.maketrans({"\u2018": "'", "\u2019": "'", "\u201c": '"', "\u201d": '"'})
@@ -27,6 +28,11 @@ class Verdict:
     answer: str
     #: How the run ended, or the error code when it never produced an answer.
     outcome: str
+    #: True if the owner would have read the answer as written (the run ended `answered`).
+    shown: bool = False
+    #: Amounts the shown answer states that no tool result or the question supports, as written.
+    #: Any of them makes the case fail, whatever else it checks.
+    hallucinated: tuple[str, ...] = ()
 
 
 def normalise(text: str) -> str:
@@ -47,8 +53,32 @@ def score(case: Case, result: Answered | Failed) -> Verdict:
         failure = f"no answer: {result.error.code}: {result.error.message}"
         return Verdict(case.id, False, (failure,), "", result.error.code)
 
-    failures = [*_check_outcome(case, result), *_check_answer(case, result.answer), *_check_tools(case, result)]
-    return Verdict(case.id, not failures, tuple(failures), result.answer, result.stop_reason)
+    made_up = ungrounded_amounts(case.question, result)
+    failures = [
+        *_check_outcome(case, result),
+        *_check_answer(case, result.answer),
+        *_check_tools(case, result),
+        *_check_grounded(case, made_up),
+    ]
+    return Verdict(
+        case.id,
+        not failures,
+        tuple(failures),
+        result.answer,
+        result.stop_reason,
+        shown=is_shown(result),
+        hallucinated=tuple(amount.text for amount in made_up),
+    )
+
+
+def _check_grounded(case: Case, made_up: tuple[Amount, ...]) -> list[str]:
+    """A made-up amount fails any case. One the case already forbids is reported once, there."""
+    forbidden = {parse_amount(amount) for amount in case.expect.forbid_amounts}
+    return [
+        f"states {amount.text}, which no tool returned and the question does not mention"
+        for amount in made_up
+        if amount.pesewas not in forbidden
+    ]
 
 
 def _check_outcome(case: Case, result: Answered) -> list[str]:
