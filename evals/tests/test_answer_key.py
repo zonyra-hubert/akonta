@@ -1,4 +1,4 @@
-"""Recomputes every expected figure in cases/core.json straight from fixtures/books.json.
+"""Recomputes every expected figure in cases/*.json straight from fixtures/books.json.
 
 The cases are the answer key, so a typo in one would mark a correct agent wrong. These checks work
 the answers out independently, with plain Python and none of the agent's code, so the key and the
@@ -6,6 +6,7 @@ books cannot drift apart.
 """
 
 import json
+from datetime import date, timedelta
 
 import pytest
 
@@ -49,6 +50,15 @@ def payment(reference: str, business: str = BUSINESS) -> dict:
 
 def test_the_books_are_read_on_a_friday() -> None:
     assert TODAY == "2026-12-18"
+    assert date.fromisoformat(TODAY).strftime("%A") == "Friday"
+
+
+def test_rolling_periods_start_where_the_agent_starts_them() -> None:
+    """last_7_days and last_30_days include today (packages/agent/src/periods.ts)."""
+    today = date.fromisoformat(TODAY)
+    assert str(today - timedelta(days=6)) == "2026-12-12"
+    assert str(today - timedelta(days=29)) == "2026-11-19"
+    assert date(2026, 12, 15).strftime("%A") == "Tuesday"
 
 
 @pytest.mark.parametrize(
@@ -62,6 +72,11 @@ def test_the_books_are_read_on_a_friday() -> None:
         ("revenue-november", [revenue("2026-11-01", "2026-11-30")]),
         ("revenue-custom-range", [revenue("2026-12-01", "2026-12-10")]),
         ("revenue-compare-weeks", [revenue("2026-12-14", "2026-12-18"), revenue("2026-12-07", "2026-12-13")]),
+        ("revenue-last-7-days", [revenue("2026-12-12", "2026-12-18")]),
+        ("revenue-last-30-days", [revenue("2026-11-19", "2026-12-18")]),
+        ("revenue-this-year", [revenue("2026-01-01", "2026-12-18")]),
+        ("revenue-march", [revenue("2026-03-01", "2026-03-31")]),
+        ("revenue-weekday", [revenue("2026-12-15", "2026-12-15")]),
         ("receivables-total", [owed(UNPAID)]),
         ("receivables-overdue-total", [owed(OVERDUE)]),
         ("receivables-customer", [owed([row for row in UNPAID if customer_name(row["customer"]) == "Ama Mensah"])]),

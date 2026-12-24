@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from akonta_evals.cases import BOOKS_PATH, InvalidCasesError, load_cases
+from akonta_evals.cases import BOOKS_PATH, CASES_DIR, InvalidCasesError, load_case_file, load_cases
 from akonta_evals.models import Case
 
 CASES = load_cases()
@@ -12,9 +12,10 @@ BOOKS = json.loads(BOOKS_PATH.read_text(encoding="utf-8"))
 BUSINESS = BOOKS["business"]["id"]
 
 
-def test_the_core_suite_has_twenty_cases_across_every_category() -> None:
-    assert len(CASES) == 20
-    assert set(Counter(case.category for case in CASES)) == {"revenue", "receivables", "payments", "boundaries"}
+def test_the_core_file_keeps_its_twenty_cases_across_the_original_categories() -> None:
+    core = load_case_file(CASES_DIR / "core.json").cases
+    assert len(core) == 20
+    assert set(Counter(case.category for case in core)) == {"revenue", "receivables", "payments", "boundaries"}
 
 
 def test_every_question_is_different() -> None:

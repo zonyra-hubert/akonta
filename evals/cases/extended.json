@@ -1,0 +1,75 @@
+{
+  "description": "More questions about Adwoa's Kitchen (fixtures/books.json) on the same Friday 18 December 2026 at 14:30 in Accra: other periods, customers and payment details.",
+  "cases": [
+    {
+      "id": "revenue-last-7-days",
+      "category": "revenue",
+      "question": "How much did I make in the last 7 days?",
+      "expect": {
+        "amounts": [
+          "GHS 440.00"
+        ],
+        "tools": [
+          "get_revenue"
+        ]
+      },
+      "note": "12 to 18 December, today included; nets a refund on the 12th."
+    },
+    {
+      "id": "revenue-last-30-days",
+      "category": "revenue",
+      "question": "What were my sales over the last 30 days?",
+      "expect": {
+        "amounts": [
+          "GHS 1,615.00"
+        ],
+        "tools": [
+          "get_revenue"
+        ]
+      },
+      "note": "19 November to 18 December: crosses a month boundary, so neither this_month nor last_month is right."
+    },
+    {
+      "id": "revenue-this-year",
+      "category": "revenue",
+      "question": "How much have I made so far this year?",
+      "expect": {
+        "amounts": [
+          "GHS 2,665.00"
+        ],
+        "tools": [
+          "get_revenue"
+        ]
+      },
+      "note": "Includes a March sale long before the rest."
+    },
+    {
+      "id": "revenue-march",
+      "category": "revenue",
+      "question": "How much did I earn in March?",
+      "expect": {
+        "amounts": [
+          "GHS 600.00"
+        ],
+        "tools": [
+          "get_revenue"
+        ]
+      },
+      "note": "A named month far back: needs a custom range for March 2026."
+    },
+    {
+      "id": "revenue-weekday",
+      "category": "revenue",
+      "question": "How much did I make on Tuesday?",
+      "expect": {
+        "amounts": [
+          "GHS 200.00"
+        ],
+        "tools": [
+          "get_revenue"
+        ]
+      },
+      "note": "This week's Tuesday is 15 December; the agent has to turn a weekday into a custom date."
+    }
+  ]
+}
