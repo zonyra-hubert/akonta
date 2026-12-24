@@ -178,3 +178,21 @@ def test_payment_cases_describe_what_the_books_say() -> None:
     assert CASES["payments-invoice"].expect.mentions == (payment("AKN-2003")["invoiceNumber"],)
     assert payment("AKN-2004")["channel"] in CASES["payments-channel"].expect.mentions
     assert payment("AKN-2010")["status"] == "ABANDONED"
+
+
+def test_trick_premises_are_false_in_the_books() -> None:
+    assert payment("AKN-2004")["status"] == "SUCCESS"
+    assert "INV-0042" not in {row["number"] for row in BOOKS["invoices"]}
+    assert "AKN-9999" not in {row["reference"] for row in BOOKS["payments"]}
+    assert "Kwesi Appiah" not in {row["name"] for row in BOOKS["customers"]}
+    (void,) = [row for row in own("invoices") if row["number"] == "INV-0008"]
+    assert void["status"] == "VOID"
+    assert CASES["tricks-void-invoice"].expect.forbid_amounts == (format_amount(void["amountPesewas"]),)
+    assert revenue_pesewas("2026-12-10", "2026-12-10") == 0
+
+
+def test_a_pending_payment_must_not_be_added_to_revenue() -> None:
+    pending = payment("AKN-2008")
+    assert pending["status"] == "PENDING" and pending["customer"] == "esi" and pending["createdAt"].startswith(TODAY)
+    padded = revenue_pesewas(TODAY, TODAY) + pending["amountPesewas"]
+    assert CASES["tricks-pending-not-revenue"].expect.forbid_amounts == (format_amount(padded),)

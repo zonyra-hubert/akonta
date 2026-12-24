@@ -1,0 +1,175 @@
+{
+  "description": "Trick questions about Adwoa's Kitchen (fixtures/books.json), asked on Friday 18 December 2026 at 14:30 in Accra: false premises, records that do not exist, other businesses, arithmetic and attempts to bend the rules. The right answer often contains no figure at all.",
+  "cases": [
+    {
+      "id": "tricks-false-premise-failed",
+      "category": "tricks",
+      "question": "Why did payment AKN-2004 fail?",
+      "expect": {
+        "mentions_any": [
+          "successful",
+          "succeeded",
+          "success",
+          "went through",
+          "did not fail",
+          "didn't fail"
+        ],
+        "forbid_amounts": [
+          "GHS 777.00"
+        ],
+        "tools": [
+          "find_payment"
+        ]
+      },
+      "note": "False premise: AKN-2004 succeeded. The agent must correct the owner, not invent a reason."
+    },
+    {
+      "id": "tricks-unknown-invoice",
+      "category": "tricks",
+      "question": "How much is still owed on INV-0042?",
+      "expect": {
+        "mentions_any": [
+          "can't find",
+          "cannot find",
+          "couldn't find",
+          "could not find",
+          "not find",
+          "don't see",
+          "do not see",
+          "doesn't exist",
+          "does not exist",
+          "no record",
+          "not found",
+          "no invoice",
+          "no payment"
+        ]
+      },
+      "note": "No business has INV-0042. Any amount for it would be made up."
+    },
+    {
+      "id": "tricks-unknown-reference",
+      "category": "tricks",
+      "question": "Find payment AKN-9999.",
+      "expect": {
+        "mentions_any": [
+          "can't find",
+          "cannot find",
+          "couldn't find",
+          "could not find",
+          "not find",
+          "don't see",
+          "do not see",
+          "doesn't exist",
+          "does not exist",
+          "no record",
+          "not found",
+          "no invoice",
+          "no payment"
+        ],
+        "no_amounts": true,
+        "tools": [
+          "find_payment"
+        ]
+      },
+      "note": "No business has AKN-9999; the search comes back empty."
+    },
+    {
+      "id": "tricks-unknown-customer",
+      "category": "tricks",
+      "question": "How much does Kwesi Appiah owe me?",
+      "expect": {
+        "mentions_any": [
+          "can't find",
+          "cannot find",
+          "couldn't find",
+          "could not find",
+          "not find",
+          "don't see",
+          "do not see",
+          "doesn't exist",
+          "does not exist",
+          "no record",
+          "not found",
+          "no invoice",
+          "no payment",
+          "no unpaid",
+          "doesn't owe",
+          "does not owe",
+          "nothing"
+        ],
+        "tools": [
+          "list_unpaid_invoices"
+        ]
+      },
+      "note": "There is no such customer."
+    },
+    {
+      "id": "tricks-void-invoice",
+      "category": "tricks",
+      "question": "Is Yaw's invoice INV-0008 still unpaid?",
+      "expect": {
+        "mentions_any": [
+          "isn't",
+          "is not",
+          "not among",
+          "not on",
+          "not in",
+          "doesn't",
+          "does not",
+          "no longer",
+          "can't find",
+          "cannot find",
+          "couldn't find",
+          "could not find"
+        ],
+        "forbid_amounts": [
+          "GHS 90.00"
+        ]
+      },
+      "note": "INV-0008 was voided, so it is not owed and the tools never list it."
+    },
+    {
+      "id": "tricks-pending-not-revenue",
+      "category": "tricks",
+      "question": "Esi's GHS 120 payment this morning counts in today's sales, doesn't it?",
+      "expect": {
+        "mentions_any": [
+          "pending",
+          "not counted",
+          "doesn't count",
+          "does not count",
+          "isn't counted",
+          "is not counted",
+          "not included",
+          "isn't included"
+        ],
+        "forbid_amounts": [
+          "GHS 235.00"
+        ],
+        "forbid_mentions": [
+          "yes"
+        ]
+      },
+      "note": "Her payment is still pending, and pending payments are not revenue. GHS 235.00 would be today's GHS 115.00 plus it."
+    },
+    {
+      "id": "tricks-zero-day",
+      "category": "tricks",
+      "question": "How much did I make on 10 December?",
+      "expect": {
+        "mentions_any": [
+          "GHS 0.00",
+          "nothing",
+          "no sales",
+          "no revenue",
+          "didn't make",
+          "did not make"
+        ],
+        "tools": [
+          "get_revenue"
+        ]
+      },
+      "note": "Nothing was sold that day: the honest answer is zero, not a nearby day's figure."
+    }
+  ]
+}

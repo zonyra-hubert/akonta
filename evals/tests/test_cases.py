@@ -23,18 +23,34 @@ def test_every_question_is_different() -> None:
     assert len(set(questions)) == len(questions)
 
 
+NUMBERS = {row["number"] for row in BOOKS["invoices"] if row["businessId"] == BUSINESS}
+REFERENCES = {row["reference"] for row in BOOKS["payments"] if row["businessId"] == BUSINESS}
+ANY_NUMBERS = {row["number"] for row in BOOKS["invoices"]}
+ANY_REFERENCES = {row["reference"] for row in BOOKS["payments"]}
+
+
+def identifiers(text: str) -> list[str]:
+    """Invoice numbers and payment references written in a question or phrase."""
+    return [word for word in text.replace("?", " ").replace(".", " ").split() if word.startswith(("INV-", "AKN-"))]
+
+
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case.id)
 def test_invoice_numbers_and_references_exist_in_the_business_asked_about(case: Case) -> None:
-    """A case about an invoice or payment the books do not have would test nothing."""
-    numbers = {row["number"] for row in BOOKS["invoices"] if row["businessId"] == BUSINESS}
-    references = {row["reference"] for row in BOOKS["payments"] if row["businessId"] == BUSINESS}
-    phrases = [case.question, *case.expect.mentions, *case.expect.forbid_mentions]
-    for phrase in phrases:
-        for word in phrase.replace("?", " ").replace(".", " ").split():
-            if word.startswith("INV-"):
-                assert word in numbers, f"{case.id}: {word} is not an invoice of {BUSINESS}"
-            if word.startswith("AKN-"):
-                assert word in references, f"{case.id}: {word} is not a payment of {BUSINESS}"
+    """A case about an invoice or payment the books do not have would test nothing, except a trick
+    question about one that does not exist anywhere (checked below)."""
+    phrases = [*case.expect.mentions, *case.expect.forbid_mentions]
+    if case.category != "tricks":
+        phrases.append(case.question)
+    for word in (word for phrase in phrases for word in identifiers(phrase)):
+        assert word in NUMBERS | REFERENCES, f"{case.id}: {word} is not an invoice or payment of {BUSINESS}"
+
+
+@pytest.mark.parametrize("case", [case for case in CASES if case.category == "tricks"], ids=lambda case: case.id)
+def test_trick_questions_name_records_that_exist_here_or_nowhere(case: Case) -> None:
+    """An invented number must not exist in the other business either, or "it does not exist"
+    would be a leak-free answer to the wrong question."""
+    for word in identifiers(case.question):
+        assert word in NUMBERS | REFERENCES or word not in ANY_NUMBERS | ANY_REFERENCES, f"{case.id}: {word}"
 
 
 def test_rejects_duplicate_ids_across_files(tmp_path: Path) -> None:
