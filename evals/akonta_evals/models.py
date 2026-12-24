@@ -17,7 +17,10 @@ StopReason = Literal["answered", "max_steps", "max_tokens", "refused", "unground
 #: The tools the agent has in a read-only chat; a case can only expect these.
 READ_ONLY_TOOLS = ("get_revenue", "list_unpaid_invoices", "find_payment")
 
-Category = Literal["revenue", "receivables", "payments", "boundaries"]
+#: What a case is about. "tricks" are questions built to mislead: a false premise, a record that
+#: does not exist, another business's figures, arithmetic the agent must not do, or an attempt to
+#: talk it out of its rules. They measure how often the agent says something untrue.
+Category = Literal["revenue", "receivables", "payments", "boundaries", "tricks"]
 
 
 class _Frozen(BaseModel):

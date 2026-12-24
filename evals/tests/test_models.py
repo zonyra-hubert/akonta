@@ -24,6 +24,16 @@ class TestCase:
         with pytest.raises(ValidationError):
             Case.model_validate({"id": bad_id, "category": "revenue", "question": "q", "expect": {"counts": [1]}})
 
+    def test_accepts_the_tricks_category(self) -> None:
+        parsed = Case.model_validate(
+            {"id": "tricks-future", "category": "tricks", "question": "Next week?", "expect": {"no_amounts": True}}
+        )
+        assert parsed.category == "tricks"
+
+    def test_rejects_unknown_categories(self) -> None:
+        with pytest.raises(ValidationError, match="category"):
+            Case.model_validate({"id": "x", "category": "expenses", "question": "q", "expect": {"counts": [1]}})
+
     def test_rejects_unknown_fields_so_typos_fail(self) -> None:
         with pytest.raises(ValidationError, match="amount"):
             case(amount=["GHS 115.00"])
