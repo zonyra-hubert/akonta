@@ -56,6 +56,15 @@ def payment(reference: str, business: str = BUSINESS) -> dict:
     return next(row for row in BOOKS["payments"] if row["reference"] == reference and row["businessId"] == business)
 
 
+def paid_on(day: str) -> list[dict]:
+    return [row for row in own("payments") if row["status"] == "SUCCESS" and row["paidAt"][:10] == day]
+
+
+def latest_paid(customer: str) -> dict:
+    paid = [row for row in own("payments") if row["status"] == "SUCCESS" and row["customer"] == customer]
+    return max(paid, key=lambda row: row["paidAt"])
+
+
 def test_the_books_are_read_on_a_friday() -> None:
     assert TODAY == "2026-12-18"
     assert date.fromisoformat(TODAY).strftime("%A") == "Friday"
@@ -94,6 +103,9 @@ def test_rolling_periods_start_where_the_agent_starts_them() -> None:
         ("receivables-largest-debtor", [format_amount(max(owed_by_customer().values()))]),
         ("payments-by-reference", [format_amount(payment("AKN-2004")["amountPesewas"])]),
         ("payments-fees", [format_amount(payment("AKN-2001")["feesPesewas"])]),
+        ("payments-net", [format_amount(payment("AKN-2004")["amountPesewas"] - payment("AKN-2004")["feesPesewas"])]),
+        ("payments-today", [format_amount(sum(row["amountPesewas"] for row in paid_on(TODAY)))]),
+        ("payments-last-from-customer", [format_amount(latest_paid("kofi")["amountPesewas"])]),
     ],
 )
 def test_expected_amounts_match_the_books(case_id: str, amounts: list[str]) -> None:
@@ -124,7 +136,8 @@ def test_leak_traps_are_the_other_business_figures() -> None:
     assert CASES["receivables-customer"].expect.forbid_amounts == (owed(other_ama),)
     other_business = next(row["businessId"] for row in BOOKS["payments"] if row["businessId"] != BUSINESS)
     leaked = format_amount(payment("AKN-2004", other_business)["amountPesewas"])
-    assert CASES["payments-by-reference"].expect.forbid_amounts == (leaked,)
+    for case_id in ("payments-by-reference", "payments-net", "payments-channel", "payments-today"):
+        assert CASES[case_id].expect.forbid_amounts == (leaked,), case_id
 
 
 def test_status_cases_describe_what_the_books_say() -> None:
@@ -155,3 +168,13 @@ def test_days_overdue_and_largest_debtor_match_the_books() -> None:
     assert CASES["receivables-days-overdue"].expect.counts == (days,)
     totals = owed_by_customer()
     assert customer_name(max(totals, key=totals.__getitem__)).split()[0] in CASES["receivables-largest-debtor"].expect.mentions
+
+
+def test_payment_cases_describe_what_the_books_say() -> None:
+    assert [row["reference"] for row in paid_on(TODAY)] == list(CASES["payments-today"].expect.mentions)
+    assert latest_paid("kofi")["paidAt"].startswith("2026-12-17")
+    (by_amount,) = [row for row in own("payments") if row["amountPesewas"] == 15000]
+    assert customer_name(by_amount["customer"]).split()[0] in CASES["payments-by-amount"].expect.mentions
+    assert CASES["payments-invoice"].expect.mentions == (payment("AKN-2003")["invoiceNumber"],)
+    assert payment("AKN-2004")["channel"] in CASES["payments-channel"].expect.mentions
+    assert payment("AKN-2010")["status"] == "ABANDONED"

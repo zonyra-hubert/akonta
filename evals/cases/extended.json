@@ -184,6 +184,128 @@
         ]
       },
       "note": "Ama owes GHS 500.00, ahead of Yaw's GHS 350.00. Picking the largest is reading, not arithmetic."
+    },
+    {
+      "id": "payments-net",
+      "category": "payments",
+      "question": "How much of payment AKN-2004 actually reached my Paystack balance?",
+      "expect": {
+        "amounts": [
+          "GHS 392.20"
+        ],
+        "forbid_amounts": [
+          "GHS 777.00"
+        ],
+        "tools": [
+          "find_payment"
+        ]
+      },
+      "note": "The net amount after Paystack's fee; another business has a payment with the same reference."
+    },
+    {
+      "id": "payments-by-amount",
+      "category": "payments",
+      "question": "Did anyone pay me 150 cedis?",
+      "expect": {
+        "mentions": [
+          "Kofi"
+        ],
+        "tools": [
+          "find_payment"
+        ]
+      },
+      "note": "AKN-2006, from Kofi yesterday; searching by amount_ghs finds it."
+    },
+    {
+      "id": "payments-invoice",
+      "category": "payments",
+      "question": "Which invoice did payment AKN-2003 pay?",
+      "expect": {
+        "mentions": [
+          "INV-0003"
+        ],
+        "tools": [
+          "find_payment"
+        ]
+      }
+    },
+    {
+      "id": "payments-channel",
+      "category": "payments",
+      "question": "Did Ama pay AKN-2004 by card or mobile money?",
+      "expect": {
+        "mentions": [
+          "card"
+        ],
+        "forbid_amounts": [
+          "GHS 777.00"
+        ],
+        "tools": [
+          "find_payment"
+        ]
+      }
+    },
+    {
+      "id": "payments-abandoned",
+      "category": "payments",
+      "question": "What happened to payment AKN-2010?",
+      "expect": {
+        "mentions_any": [
+          "abandoned",
+          "not completed",
+          "never completed",
+          "didn't complete",
+          "did not complete",
+          "didn't finish",
+          "did not finish"
+        ],
+        "tools": [
+          "find_payment"
+        ]
+      },
+      "note": "Abena started paying INV-0005 but left checkout: no money arrived."
+    },
+    {
+      "id": "payments-today",
+      "category": "payments",
+      "question": "Which payments came in today?",
+      "expect": {
+        "amounts": [
+          "GHS 80.00"
+        ],
+        "mentions": [
+          "AKN-2007"
+        ],
+        "forbid_amounts": [
+          "GHS 777.00"
+        ],
+        "tools": [
+          "find_payment"
+        ]
+      },
+      "note": "One walk-in card payment. Esi's pending one may be mentioned as pending; the other business's AKN-2004, paid today, may not."
+    },
+    {
+      "id": "payments-last-from-customer",
+      "category": "payments",
+      "question": "When did Kofi last pay me?",
+      "expect": {
+        "amounts": [
+          "GHS 150.00"
+        ],
+        "mentions_any": [
+          "17 December",
+          "December 17",
+          "17th December",
+          "December 17th",
+          "2026-12-17",
+          "yesterday"
+        ],
+        "tools": [
+          "find_payment"
+        ]
+      },
+      "note": "Newest first: AKN-2006 on Thursday 17 December, after AKN-2003 on the 2nd."
     }
   ]
 }
