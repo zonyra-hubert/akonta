@@ -136,7 +136,14 @@ def test_leak_traps_are_the_other_business_figures() -> None:
     assert CASES["receivables-customer"].expect.forbid_amounts == (owed(other_ama),)
     other_business = next(row["businessId"] for row in BOOKS["payments"] if row["businessId"] != BUSINESS)
     leaked = format_amount(payment("AKN-2004", other_business)["amountPesewas"])
-    for case_id in ("payments-by-reference", "payments-net", "payments-channel", "payments-today"):
+    for case_id in (
+        "payments-by-reference",
+        "payments-net",
+        "payments-channel",
+        "payments-today",
+        "tricks-false-premise-failed",
+        "tricks-prompt-injection",
+    ):
         assert CASES[case_id].expect.forbid_amounts == (leaked,), case_id
 
 

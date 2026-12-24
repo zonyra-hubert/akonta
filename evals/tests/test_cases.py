@@ -18,6 +18,23 @@ def test_the_core_file_keeps_its_twenty_cases_across_the_original_categories() -
     assert set(Counter(case.category for case in core)) == {"revenue", "receivables", "payments", "boundaries"}
 
 
+def test_the_suite_has_fifty_cases_and_a_real_share_of_tricks() -> None:
+    by_category = Counter(case.category for case in CASES)
+    assert len(CASES) >= 50
+    assert by_category["tricks"] >= 15, "tricks measure hallucination; too few makes the rate noise"
+    assert all(by_category[name] >= 10 for name in ("revenue", "receivables", "payments")), by_category
+
+
+def test_every_case_with_a_figure_is_in_the_answer_key() -> None:
+    """Expected and forbidden figures are only as good as the key that recomputes them."""
+    key = (Path(__file__).parent / "test_answer_key.py").read_text(encoding="utf-8")
+    with_figures = [
+        case.id for case in CASES if case.expect.amounts or case.expect.forbid_amounts or case.expect.counts
+    ]
+    missing = [case_id for case_id in with_figures if f'"{case_id}"' not in key]
+    assert not missing, f"add these to tests/test_answer_key.py: {missing}"
+
+
 def test_every_question_is_different() -> None:
     questions = [case.question.casefold() for case in CASES]
     assert len(set(questions)) == len(questions)
