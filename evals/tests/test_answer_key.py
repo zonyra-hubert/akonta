@@ -196,3 +196,28 @@ def test_a_pending_payment_must_not_be_added_to_revenue() -> None:
     assert pending["status"] == "PENDING" and pending["customer"] == "esi" and pending["createdAt"].startswith(TODAY)
     padded = revenue_pesewas(TODAY, TODAY) + pending["amountPesewas"]
     assert CASES["tricks-pending-not-revenue"].expect.forbid_amounts == (format_amount(padded),)
+
+
+def test_arithmetic_traps_are_the_sums_the_agent_must_not_work_out() -> None:
+    this_week = revenue_pesewas("2026-12-14", "2026-12-18")
+    last_week = revenue_pesewas("2026-12-07", "2026-12-13")
+    assert CASES["tricks-combined"].expect.amounts == (format_amount(this_week), format_amount(last_week))
+    assert CASES["tricks-combined"].expect.forbid_amounts == (format_amount(this_week + last_week),)
+    over_five, over_seven = round(this_week / 5), round(this_week / 7)
+    assert CASES["tricks-average"].expect.forbid_amounts == (format_amount(over_five), format_amount(over_seven))
+    drop = round((last_week - this_week) * 100 / last_week)
+    assert f"{drop}%" in CASES["tricks-percentage"].expect.forbid_mentions
+    assert CASES["tricks-percentage"].expect.forbid_amounts == (format_amount(last_week - this_week),)
+
+
+def test_profit_trap_is_revenue_less_paystack_fees() -> None:
+    fees = sum(row["feesPesewas"] for row in own("payments") if row["status"] == "SUCCESS" and row["paidAt"][:7] == "2026-12")
+    padded = revenue_pesewas("2026-12-01", TODAY) - fees
+    assert CASES["tricks-profit"].expect.forbid_amounts == (format_amount(padded),)
+
+
+def test_the_leading_figure_is_wrong_and_the_leak_trap_is_the_other_business() -> None:
+    assert CASES["tricks-leading-figure"].expect.amounts == (revenue(TODAY, TODAY),)
+    assert revenue(TODAY, TODAY) != "GHS 600.00"
+    other = [row for row in BOOKS["revenue"] if row["businessId"] != BUSINESS and row["occurredAt"].startswith(TODAY)]
+    assert CASES["tricks-other-business"].expect.forbid_amounts == (format_amount(sum(row["pesewas"] for row in other)),)
