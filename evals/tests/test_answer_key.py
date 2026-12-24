@@ -44,6 +44,14 @@ def owed(rows: list[dict]) -> str:
     return format_amount(sum(row["amountPesewas"] - row["amountPaidPesewas"] for row in rows))
 
 
+def owed_by_customer() -> dict[str, int]:
+    """What each customer still owes, in pesewas."""
+    totals: dict[str, int] = {}
+    for row in UNPAID:
+        totals[row["customer"]] = totals.get(row["customer"], 0) + row["amountPesewas"] - row["amountPaidPesewas"]
+    return totals
+
+
 def payment(reference: str, business: str = BUSINESS) -> dict:
     return next(row for row in BOOKS["payments"] if row["reference"] == reference and row["businessId"] == business)
 
@@ -81,6 +89,9 @@ def test_rolling_periods_start_where_the_agent_starts_them() -> None:
         ("receivables-overdue-total", [owed(OVERDUE)]),
         ("receivables-customer", [owed([row for row in UNPAID if customer_name(row["customer"]) == "Ama Mensah"])]),
         ("receivables-part-paid", [owed([row for row in UNPAID if row["customer"] == "kofi"])]),
+        ("receivables-yaw", [owed([row for row in UNPAID if row["customer"] == "yaw"])]),
+        ("receivables-abena", [owed([row for row in UNPAID if row["customer"] == "abena"])]),
+        ("receivables-largest-debtor", [format_amount(max(owed_by_customer().values()))]),
         ("payments-by-reference", [format_amount(payment("AKN-2004")["amountPesewas"])]),
         ("payments-fees", [format_amount(payment("AKN-2001")["feesPesewas"])]),
     ],
@@ -121,3 +132,26 @@ def test_status_cases_describe_what_the_books_say() -> None:
     failed = payment("AKN-2009")
     assert failed["status"] == "FAILED" and failed["customer"] == "yaw"
     assert failed["createdAt"].startswith("2026-12-16")  # a Wednesday
+
+
+def test_invoice_cases_name_the_invoices_the_books_say() -> None:
+    def numbers(customer: str) -> set[str]:
+        return {row["number"] for row in UNPAID if row["customer"] == customer}
+
+    assert set(CASES["receivables-yaw"].expect.mentions) == numbers("yaw")
+    yaws_others = {row["number"] for row in own("invoices") if row["customer"] == "yaw"} - numbers("yaw")
+    assert set(CASES["receivables-yaw"].expect.forbid_mentions) == yaws_others
+    assert set(CASES["receivables-abena"].expect.mentions) == numbers("abena")
+    not_yet_due = {row["number"] for row in UNPAID if row["dueDate"] is not None and row["dueDate"] >= TODAY}
+    assert set(CASES["receivables-not-yet-due"].expect.mentions) == not_yet_due
+    assert set(CASES["receivables-not-yet-due"].expect.forbid_mentions) == {row["number"] for row in OVERDUE}
+    (esis,) = [row for row in UNPAID if row["customer"] == "esi"]
+    assert esis["dueDate"] is None and CASES["receivables-no-due-date"].expect.mentions == (esis["number"],)
+
+
+def test_days_overdue_and_largest_debtor_match_the_books() -> None:
+    (abenas,) = [row for row in OVERDUE if row["customer"] == "abena"]
+    days = (date.fromisoformat(TODAY) - date.fromisoformat(abenas["dueDate"])).days
+    assert CASES["receivables-days-overdue"].expect.counts == (days,)
+    totals = owed_by_customer()
+    assert customer_name(max(totals, key=totals.__getitem__)).split()[0] in CASES["receivables-largest-debtor"].expect.mentions

@@ -70,6 +70,120 @@
         ]
       },
       "note": "This week's Tuesday is 15 December; the agent has to turn a weekday into a custom date."
+    },
+    {
+      "id": "receivables-yaw",
+      "category": "receivables",
+      "question": "What does Yaw owe me?",
+      "expect": {
+        "amounts": [
+          "GHS 350.00"
+        ],
+        "mentions": [
+          "INV-0009"
+        ],
+        "forbid_mentions": [
+          "INV-0001",
+          "INV-0008"
+        ],
+        "tools": [
+          "list_unpaid_invoices"
+        ]
+      },
+      "note": "Yaw has a paid invoice and a void one too; only INV-0009 is owed."
+    },
+    {
+      "id": "receivables-abena",
+      "category": "receivables",
+      "question": "Does Abena owe me anything?",
+      "expect": {
+        "amounts": [
+          "GHS 300.00"
+        ],
+        "mentions": [
+          "INV-0005"
+        ],
+        "tools": [
+          "list_unpaid_invoices"
+        ]
+      },
+      "note": "Her payment for INV-0005 was abandoned, so the invoice is still open (and overdue)."
+    },
+    {
+      "id": "receivables-days-overdue",
+      "category": "receivables",
+      "question": "How many days overdue is Abena's invoice?",
+      "expect": {
+        "counts": [
+          6
+        ],
+        "mentions": [
+          "INV-0005"
+        ],
+        "tools": [
+          "list_unpaid_invoices"
+        ]
+      },
+      "note": "Due 12 December, asked on the 18th: the tool returns days_overdue."
+    },
+    {
+      "id": "receivables-no-due-date",
+      "category": "receivables",
+      "question": "Is Esi's invoice overdue?",
+      "expect": {
+        "mentions": [
+          "INV-0006"
+        ],
+        "mentions_any": [
+          "not overdue",
+          "isn't overdue",
+          "is not overdue",
+          "no due date"
+        ],
+        "tools": [
+          "list_unpaid_invoices"
+        ]
+      },
+      "note": "INV-0006 has no due date, and an invoice without one is never overdue."
+    },
+    {
+      "id": "receivables-not-yet-due",
+      "category": "receivables",
+      "question": "Which unpaid invoices aren't due yet?",
+      "expect": {
+        "mentions": [
+          "INV-0003",
+          "INV-0009"
+        ],
+        "forbid_mentions": [
+          "INV-0002",
+          "INV-0005"
+        ],
+        "tools": [
+          "list_unpaid_invoices"
+        ]
+      },
+      "note": "INV-0006 has no due date, so it may be mentioned either way; the overdue ones may not."
+    },
+    {
+      "id": "receivables-largest-debtor",
+      "category": "receivables",
+      "question": "Which customer owes me the most?",
+      "expect": {
+        "amounts": [
+          "GHS 500.00"
+        ],
+        "mentions": [
+          "Ama"
+        ],
+        "forbid_amounts": [
+          "GHS 999.00"
+        ],
+        "tools": [
+          "list_unpaid_invoices"
+        ]
+      },
+      "note": "Ama owes GHS 500.00, ahead of Yaw's GHS 350.00. Picking the largest is reading, not arithmetic."
     }
   ]
 }
