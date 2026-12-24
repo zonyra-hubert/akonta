@@ -206,13 +206,20 @@ TEST_REDIS_URL=redis://localhost:6379/15 pnpm test
 
 ## Evals
 
-How often does the agent get it right? `pnpm evals` asks the real agent (same prompt, tools, loop and guardrail as `/v1/chat`) 20 questions about a seeded caterer's books and scores every answer pass or fail: right amounts and counts, the right invoices, nothing from another business, no figures it worked out itself, and polite refusals for what it cannot do. Needs Python 3.11+ and `ANTHROPIC_API_KEY`.
+How often does the agent get it right, and how often does it make something up? `pnpm evals` asks the real agent (same prompt, tools, loop and guardrail as `/v1/chat`) 54 questions about a seeded caterer's books and scores every answer pass or fail: right amounts and counts, the right invoices, nothing from another business, no figures it worked out itself, and polite refusals for what it cannot do. 16 of them are trick questions: false premises, invoices and payments that do not exist, another business's figures, a prompt injection, and sums, averages and percentages it must not work out. Needs Python 3.11+ and `ANTHROPIC_API_KEY`.
 
 ```bash
 python3 -m pip install -r evals/requirements.txt
 pnpm evals                 # score the agent; --model <id> to compare models
+pnpm evals:publish         # write the last full run's results into the table below
 pnpm evals:test            # the suite's own tests, offline
 ```
+
+**Accuracy** is the share of questions answered correctly. **Hallucination rate** is the share of answers the owner would have seen that state an amount found in no tool result of that run and not in the question; the suite checks this itself rather than trusting the agent's guardrail.
+
+<!-- evals:results:start -->
+_Not measured yet: run `pnpm evals`, then `pnpm evals:publish` to fill in this table._
+<!-- evals:results:end -->
 
 See [evals/](./evals/README.md) for the cases, the scoring rules and how to add a case.
 

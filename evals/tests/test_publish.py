@@ -5,7 +5,7 @@ from typing import Any
 import pytest
 
 from akonta_evals.cases import load_cases
-from akonta_evals.publish import END, START, PublishError, check_complete, main, render_results, replace_results
+from akonta_evals.publish import DEFAULT_README, END, START, PublishError, check_complete, main, render_results, replace_results
 
 SUITE_SIZE = len(load_cases())
 
@@ -85,3 +85,7 @@ def test_main_leaves_the_readme_alone_when_it_cannot_publish(tmp_path: Path, cap
     partial.write_text(json.dumps(report(total=1)))
     assert main(["--report", str(partial), "--readme", str(readme)]) == 2
     assert readme.read_text() == README
+
+
+def test_the_repo_readme_has_a_results_block_to_publish_into() -> None:
+    assert "NEW" in replace_results(DEFAULT_README.read_text(encoding="utf-8"), "NEW")
