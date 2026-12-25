@@ -10,6 +10,8 @@ export {
   PaymentStatus,
   PaystackEventStatus,
   PaystackMode,
+  ReconciliationIssueKind,
+  ReconciliationRunStatus,
 } from "./generated/client.js";
 export type {
   Account,
@@ -22,6 +24,8 @@ export type {
   Payment,
   PaystackConnection,
   PaystackEvent,
+  ReconciliationIssue,
+  ReconciliationRun,
   User,
 } from "./generated/client.js";
 export {

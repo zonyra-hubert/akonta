@@ -28,17 +28,19 @@ model Business {
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
-  accounts       Account[]
-  journalEntries JournalEntry[]
-  customers      Customer[]
-  invoices       Invoice[]
-  payments       Payment[]
+  accounts             Account[]
+  journalEntries       JournalEntry[]
+  customers            Customer[]
+  invoices             Invoice[]
+  payments             Payment[]
   /// The user who created the business during onboarding.
-  owner          User?
+  owner                User?
   /// Set once the owner connects a Paystack account.
-  paystack       PaystackConnection?
-  paystackEvents PaystackEvent[]
-  agentActions   AgentAction[]
+  paystack             PaystackConnection?
+  paystackEvents       PaystackEvent[]
+  agentActions         AgentAction[]
+  reconciliationRuns   ReconciliationRun[]
+  reconciliationIssues ReconciliationIssue[]
 
   @@map("businesses")
 }
@@ -374,4 +376,74 @@ model AgentAction {
 
   @@index([businessId, status])
   @@map("agent_actions")
+}
+
+/// RUNNING while a reconciliation is being worked out; COMPLETED or FAILED once it is done.
+enum ReconciliationRunStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+/// What a reconciliation found wrong between Paystack's settlements and the ledger.
+enum ReconciliationIssueKind {
+  /// Paystack settled a transaction the ledger never booked.
+  MISSING_IN_LEDGER
+  /// The ledger booked a different gross amount than Paystack settled.
+  AMOUNT_MISMATCH
+  /// The ledger booked a different Paystack fee than Paystack charged.
+  FEE_MISMATCH
+  /// A settlement's payout does not equal its transactions less their fees.
+  SETTLEMENT_TOTAL_MISMATCH
+  /// A booked payment is old enough to have been settled but is in no settlement.
+  NOT_SETTLED
+}
+
+/// One comparison of a business's Paystack settlements against its ledger over a period.
+/// Runs are kept, not overwritten, so owners can see when a problem first appeared.
+model ReconciliationRun {
+  id                  String                  @id @default(cuid())
+  businessId          String                  @map("business_id")
+  status              ReconciliationRunStatus @default(RUNNING)
+  /// Settlements dated in [periodStart, periodEnd) are compared.
+  periodStart         DateTime                @map("period_start")
+  periodEnd           DateTime                @map("period_end")
+  settlementsChecked  Int                     @default(0) @map("settlements_checked")
+  transactionsChecked Int                     @default(0) @map("transactions_checked")
+  issueCount          Int                     @default(0) @map("issue_count")
+  startedAt           DateTime                @default(now()) @map("started_at")
+  finishedAt          DateTime?               @map("finished_at")
+  /// Why the run could not finish (e.g. Paystack was down). Null unless FAILED.
+  failureReason       String?                 @map("failure_reason")
+
+  business Business              @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  issues   ReconciliationIssue[]
+
+  @@index([businessId, startedAt])
+  @@map("reconciliation_runs")
+}
+
+/// A mismatch a reconciliation flagged, for the owner (or their accountant) to look at.
+model ReconciliationIssue {
+  id              String                  @id @default(cuid())
+  runId           String                  @map("run_id")
+  businessId      String                  @map("business_id")
+  kind            ReconciliationIssueKind
+  /// The Paystack transaction reference, for issues about one payment.
+  reference       String?
+  /// Paystack's settlement id, for issues about one settlement.
+  settlementId    String?                 @map("settlement_id")
+  /// What the ledger says, in pesewas, when the issue is about an amount.
+  ledgerPesewas   Int?                    @map("ledger_pesewas")
+  /// What Paystack says, in pesewas, when the issue is about an amount.
+  paystackPesewas Int?                    @map("paystack_pesewas")
+  /// One sentence an owner can read.
+  detail          String
+
+  run      ReconciliationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  business Business          @relation(fields: [businessId], references: [id], onDelete: Restrict)
+
+  @@index([runId])
+  @@index([businessId, reference])
+  @@map("reconciliation_issues")
 }
