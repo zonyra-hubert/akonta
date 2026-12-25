@@ -18,9 +18,25 @@ const checkout = await paystack.initializeTransaction({
 
 - **Input is validated before any request**: whole positive pesewas that fit a Postgres `INTEGER`, a real email, GHS only, and a reference Paystack accepts (letters, digits, `-`, `.`, `=`; never `_`).
 - **Responses are parsed** against Paystack's `{ status, message, data }` envelope; anything else is an `INVALID_RESPONSE`.
-- **Errors have stable codes** (`PaystackError.code`): `AUTHENTICATION_FAILED` (401), `REQUEST_REJECTED` (other 4xx), `UNAVAILABLE` (5xx, 429, network, timeout; `retryable` is true), `INVALID_RESPONSE`, `INVALID_REQUEST`.
+- **Errors have stable codes** (`PaystackError.code`): `AUTHENTICATION_FAILED` (401), `REQUEST_REJECTED` (other 4xx), `UNAVAILABLE` (5xx, 429, network, timeout; `retryable` is true), `INVALID_RESPONSE`, `INVALID_REQUEST`, `TOO_MANY_PAGES`.
 - `parsePaystackKey` tells secret from public and test from live by prefix, so live keys can be refused without a network call.
 - Pass `fetch` and `baseUrl` to test without touching Paystack.
+
+## Settlements
+
+```ts
+import { collectPages } from "@akonta/paystack";
+
+const settlements = await collectPages((page) =>
+  paystack.listSettlements({ from: new Date("2026-12-01"), to: new Date("2026-12-14T23:59:59.999Z"), page }),
+);
+for (const settlement of settlements) {
+  const transactions = await collectPages((page) => paystack.listSettlementTransactions(settlement.id, { page }));
+}
+```
+
+- `listSettlements` and `listSettlementTransactions` return one page (`{ items, page, pageCount }`, up to 100 rows). Amounts stay in pesewas: a settlement's `netPesewas` is what reached the bank, with `feesPesewas` and `grossPesewas` `null` when Paystack omits them; a transaction's missing fee reads as `0`.
+- `collectPages` walks page 1 to the last and returns every item. Past `maxPages` (default 50) it throws `TOO_MANY_PAGES` rather than return part of the list; an `AbortSignal` can stop it between pages.
 
 ## Webhooks
 

@@ -42,7 +42,7 @@ pnpm install
 cp .env.example .env      # set DATABASE_URL, AUTH_SECRET and PAYSTACK_KEY_ENCRYPTION_KEY
 pnpm db:migrate           # create the tables
 pnpm dev                  # web on :3000, API on :4000
-pnpm dev:worker           # in a second terminal: posts Paystack payments to the ledger
+pnpm dev:worker           # in a second terminal: posts Paystack payments to the ledger and reconciles settlements
 ```
 
 Redis is expected at `redis://localhost:6379` unless `REDIS_URL` says otherwise (`docker run -p 6379:6379 redis:7` is enough locally).
@@ -99,6 +99,25 @@ SIG=$(printf '%s' "$BODY" | openssl dgst -sha512 -hmac "$PAYSTACK_TEST_SECRET_KE
 curl -X POST "http://localhost:4000/webhooks/paystack/<businessId>" \
   -H 'Content-Type: application/json' -H "x-paystack-signature: $SIG" --data-binary "$BODY"
 ```
+
+### Reconciling Paystack settlements
+
+Paystack keeps each payment's money for a day or so, then pays it out to the bank in a **settlement**. Every morning (06:00 Ghana time, `RECONCILIATION_CRON`) the worker compares the last 14 days of settlements (`RECONCILIATION_DAYS`) for every business with Paystack connected against the ledger, and flags what does not add up:
+
+| Issue | Meaning |
+| --- | --- |
+| `missing_in_ledger` | Paystack settled a payment the books never recorded (e.g. a webhook that never arrived) |
+| `amount_mismatch` | The books record a different amount than Paystack settled |
+| `fee_mismatch` | The books record a different Paystack fee than Paystack charged |
+| `settlement_total_mismatch` | A payout does not equal its payments less their fees |
+| `not_settled` | A payment in the books, older than three days, that no settlement includes |
+
+- **Against the journal, not the payments table.** Each payment's booking is read from the lines of its journal entry (found by its idempotency key): the gross credited to sales revenue, the fee debited to processing fees. A payment row that says `SUCCESS` but was never posted still shows up as missing.
+- **Exact pesewas, every page.** No tolerance; every page of settlements and of each settlement's transactions is read, and a list too long to read in full fails the run instead of comparing part of it.
+- **Every run is kept.** `reconciliation_runs` records each run with its counts, or `FAILED` with a reason the owner can act on ("Reconnect Paystack"); `reconciliation_issues` holds what it flagged. Outages are retried; a disconnected or revoked key is not.
+- **One at a time.** The worker runs one reconciliation at a time, and a business already queued is not queued twice, so asking for a run (`POST /v1/reconciliation/runs`) while one is pending is harmless.
+
+It needs `PAYSTACK_KEY_ENCRYPTION_KEY` in the worker's environment too (the shared `.env` covers it), since it calls Paystack with each business's stored key; without it the worker only posts payments.
 
 ### The dashboard
 
@@ -182,6 +201,8 @@ The web app never sends a session cookie or key to the API from the browser. Its
 | `POST` | `/v1/chat/stream` | Same body; streams NDJSON `tool-call` / `tool-result` events while the agent works, then `answer` or `error` |
 | `POST` | `/v1/actions/:actionId/approve` | Carry out a change the agent proposed, at most once; returns `{ action }` `executed` or `failed` |
 | `POST` | `/v1/actions/:actionId/decline` | Decline it; nothing is carried out |
+| `GET` | `/v1/reconciliation` | The latest settlement reconciliation with every issue it flagged, or `null` |
+| `POST` | `/v1/reconciliation/runs` | Ask the worker to reconcile now; `202 { queued: true }` |
 
 `POST /webhooks/paystack/:businessId` sits outside `/v1`: Paystack calls it, so it is authenticated by signature rather than a service token.
 
@@ -195,7 +216,7 @@ Database commands (`db:generate`, `db:migrate`, `db:deploy`, `db:studio`) and th
 pnpm test                 # unit tests (Vitest) across the workspace
 ```
 
-Database integration tests (ledger posting, sign-up and onboarding, the dashboard, Paystack connections, payments, customers and invoices, webhook events and payment posting, the agent's tools) are skipped unless `TEST_DATABASE_URL` points at a throwaway Postgres database, whose schema they wipe and rebuild on every run. See [packages/ledger](./packages/ledger/README.md).
+Database integration tests (ledger posting, sign-up and onboarding, the dashboard, Paystack connections, payments, customers and invoices, webhook events and payment posting, reconciliation, the agent's tools) are skipped unless `TEST_DATABASE_URL` points at a throwaway Postgres database, whose schema they wipe and rebuild on every run. See [packages/ledger](./packages/ledger/README.md).
 
 Set `TEST_REDIS_URL` as well to run the end-to-end test that sends a signed webhook over HTTP, through a real BullMQ queue and worker, into the ledger:
 
