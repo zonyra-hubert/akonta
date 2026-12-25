@@ -13,7 +13,9 @@ export type PaystackErrorCode =
   /** Paystack answered with something that does not match its documented shape. */
   | "INVALID_RESPONSE"
   /** The caller passed input that would never be accepted, so no request was sent. */
-  | "INVALID_REQUEST";
+  | "INVALID_REQUEST"
+  /** A list was longer than the caller allowed it to walk, so it was not read in full. */
+  | "TOO_MANY_PAGES";
 
 export class PaystackError extends Error {
   constructor(

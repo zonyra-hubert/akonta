@@ -48,3 +48,4 @@ export {
   type PaystackSettlement,
   type PaystackSettlementTransaction,
 } from "./settlements.js";
+export { DEFAULT_MAX_PAGES, collectPages, type CollectPagesOptions } from "./pagination.js";
