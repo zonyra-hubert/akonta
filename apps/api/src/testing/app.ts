@@ -16,6 +16,8 @@ import { createStartCheckout } from "../payments/start-checkout.js";
 import { createPaystackConnections } from "../paystack/connection-service.js";
 import { InMemoryPaystackEventQueue } from "../posting/queue.js";
 import { InMemoryConnectionStore } from "../paystack/connection-store.js";
+import { InMemoryReconciliationQueue } from "../reconciliation/queue.js";
+import { InMemoryReconciliationStore } from "../reconciliation/reconciliation-store.js";
 import { InMemoryPaystackEventStore } from "../webhooks/event-store.js";
 import { createReceivePaystackWebhook } from "../webhooks/receive-paystack-webhook.js";
 import type { PaymentReminder } from "../reminders/reminder-sender.js";
@@ -75,6 +77,8 @@ export function createTestApi({ answerQuestion }: TestApiOptions = {}) {
 
   const events = new InMemoryPaystackEventStore();
   const queue = new InMemoryPaystackEventQueue();
+  const reconciliationStore = new InMemoryReconciliationStore();
+  const reconciliationQueue = new InMemoryReconciliationQueue();
 
   const app: Express = createApp({
     databaseCheck: async () => {},
@@ -87,6 +91,7 @@ export function createTestApi({ answerQuestion }: TestApiOptions = {}) {
       createInvoice,
       createPaymentLink,
       agentActions,
+      reconciliation: { store: reconciliationStore, queue: reconciliationQueue },
       publicUrl: "https://api.akonta.test",
       ...(answerQuestion && { answerQuestion }),
     },
@@ -105,6 +110,8 @@ export function createTestApi({ answerQuestion }: TestApiOptions = {}) {
     payments,
     proposals,
     queue,
+    reconciliationQueue,
+    reconciliationStore,
     remindersSent,
   };
 }

@@ -19,6 +19,8 @@ import { createStartCheckout } from "./payments/start-checkout.js";
 import { createPaystackConnections } from "./paystack/connection-service.js";
 import { PrismaConnectionStore } from "./paystack/connection-store.js";
 import { createPaystackEventQueue, redisConnection } from "./posting/queue.js";
+import { createReconciliationQueue } from "./reconciliation/queue.js";
+import { PrismaReconciliationStore } from "./reconciliation/reconciliation-store.js";
 import { createLogReminderSender } from "./reminders/reminder-sender.js";
 import { createSendReminder } from "./reminders/send-reminder.js";
 import { PrismaPaystackEventStore } from "./webhooks/event-store.js";
@@ -57,6 +59,8 @@ const agentActions = createAgentActions({
 });
 // Stored webhook events go here; the worker process (src/worker.ts) posts them to the ledger.
 const eventQueue = createPaystackEventQueue({ connection: redisConnection(config.redisUrl) });
+// Owners can ask for a reconciliation now; the worker runs it (and the daily one) off this queue.
+const reconciliationQueue = createReconciliationQueue({ connection: redisConnection(config.redisUrl) });
 
 /** The finance agent behind /v1/chat, or null (chat answers 503) without an Anthropic key. */
 function createChat(chat: ChatConfig | null, prisma: PrismaClient, proposals: ActionProposals): AnswerQuestion | null {
@@ -97,6 +101,7 @@ const app = createApp({
     createInvoice,
     createPaymentLink,
     agentActions,
+    reconciliation: { store: new PrismaReconciliationStore(db), queue: reconciliationQueue },
     answerQuestion: createChat(config.chat, db, createActionProposals({ store: actionStore })),
   },
   webhooks: {
@@ -117,7 +122,7 @@ const server = app.listen(config.port, () => {
 function shutdown(signal: NodeJS.Signals): void {
   console.log(`${signal} received, shutting down`);
   server.close(() => {
-    void Promise.allSettled([eventQueue.close(), disconnectPrisma()]).finally(() => process.exit(0));
+    void Promise.allSettled([eventQueue.close(), reconciliationQueue.close(), disconnectPrisma()]).finally(() => process.exit(0));
   });
 }
 

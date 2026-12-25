@@ -11,6 +11,7 @@ import { createCustomersRouter } from "./customers.js";
 import { createInvoicesRouter, type InvoiceRouteDependencies } from "./invoices.js";
 import { createPaymentsRouter } from "./payments.js";
 import { createPaystackConnectionRouter } from "./paystack-connection.js";
+import { createReconciliationRouter, type ReconciliationRouteDependencies } from "./reconciliation.js";
 
 /** Everything the authenticated /v1 API needs. Injected so tests can use fakes. */
 export interface V1Dependencies extends InvoiceRouteDependencies {
@@ -26,6 +27,8 @@ export interface V1Dependencies extends InvoiceRouteDependencies {
   readonly answerQuestion?: AnswerQuestion | null;
   /** Approving and declining what the agent proposed. */
   readonly agentActions: AgentActions;
+  /** Settlement reconciliation: the latest run, and asking the worker for a new one. */
+  readonly reconciliation: Omit<ReconciliationRouteDependencies, "paystack">;
 }
 
 /** The versioned API. Every route requires a service token from the web app. */
@@ -44,6 +47,11 @@ export function createV1Router(deps: V1Dependencies): Router {
   router.use("/invoices", requireBusiness, createInvoicesRouter(deps));
   router.use("/chat", requireBusiness, createChatRouter(deps.answerQuestion ?? null));
   router.use("/actions", requireBusiness, createActionsRouter(deps.agentActions));
+  router.use(
+    "/reconciliation",
+    requireBusiness,
+    createReconciliationRouter({ ...deps.reconciliation, paystack: deps.paystack }),
+  );
 
   return router;
 }
