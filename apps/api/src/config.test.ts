@@ -108,6 +108,7 @@ describe("loadWorkerConfig", () => {
     expect(loadWorkerConfig({ DATABASE_URL: "postgresql://localhost/akonta" })).toEqual({
       redisUrl: "redis://localhost:6379",
       concurrency: 5,
+      reconciliation: null,
     });
   });
 
@@ -118,7 +119,7 @@ describe("loadWorkerConfig", () => {
         REDIS_URL: "rediss://cache.internal:6380",
         WORKER_CONCURRENCY: "12",
       }),
-    ).toEqual({ redisUrl: "rediss://cache.internal:6380", concurrency: 12 });
+    ).toEqual({ redisUrl: "rediss://cache.internal:6380", concurrency: 12, reconciliation: null });
   });
 
   it("rejects a missing database and out-of-range concurrency", () => {
@@ -127,6 +128,38 @@ describe("loadWorkerConfig", () => {
       expect(() => loadWorkerConfig({ DATABASE_URL: "postgresql://x", WORKER_CONCURRENCY: value })).toThrow(
         /WORKER_CONCURRENCY/,
       );
+    }
+  });
+
+  it("turns reconciliation on with the encryption key, daily at 06:00 over 14 days", () => {
+    const config = loadWorkerConfig({
+      DATABASE_URL: "postgresql://localhost/akonta",
+      PAYSTACK_KEY_ENCRYPTION_KEY: base.PAYSTACK_KEY_ENCRYPTION_KEY,
+    });
+    expect(config.reconciliation).toEqual({
+      paystackKeyEncryptionKey: Buffer.from(base.PAYSTACK_KEY_ENCRYPTION_KEY, "base64"),
+      cron: "0 6 * * *",
+      periodDays: 14,
+    });
+  });
+
+  it("reads RECONCILIATION_CRON and RECONCILIATION_DAYS, and treats blanks as unset", () => {
+    const config = loadWorkerConfig({
+      DATABASE_URL: "postgresql://localhost/akonta",
+      PAYSTACK_KEY_ENCRYPTION_KEY: base.PAYSTACK_KEY_ENCRYPTION_KEY,
+      RECONCILIATION_CRON: "  30   5 * * 1-5 ",
+      RECONCILIATION_DAYS: "30",
+    });
+    expect(config.reconciliation).toMatchObject({ cron: "30 5 * * 1-5", periodDays: 30 });
+    expect(loadWorkerConfig({ DATABASE_URL: "postgresql://x", PAYSTACK_KEY_ENCRYPTION_KEY: "" }).reconciliation).toBeNull();
+  });
+
+  it("rejects a malformed key, cron pattern or period", () => {
+    const db = { DATABASE_URL: "postgresql://x" };
+    expect(() => loadWorkerConfig({ ...db, PAYSTACK_KEY_ENCRYPTION_KEY: "too-short" })).toThrow(/PAYSTACK_KEY_ENCRYPTION_KEY/);
+    expect(() => loadWorkerConfig({ ...db, RECONCILIATION_CRON: "daily" })).toThrow(/RECONCILIATION_CRON/);
+    for (const value of ["0", "91", "1.5"]) {
+      expect(() => loadWorkerConfig({ ...db, RECONCILIATION_DAYS: value })).toThrow(/RECONCILIATION_DAYS/);
     }
   });
 });

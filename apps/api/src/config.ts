@@ -120,21 +120,42 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   };
 }
 
+/** Five space-separated cron fields (minute hour day month weekday), e.g. "0 6 * * *". */
+const CRON_PATTERN = /^\s*(\S+\s+){4}\S+\s*$/;
+
 const workerEnvSchema = z.object({
   DATABASE_URL: envSchema.shape.DATABASE_URL,
   REDIS_URL: envSchema.shape.REDIS_URL,
   /** Jobs the worker runs at once. */
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
+  /** Unseals Paystack keys for reconciliation. Optional: without it, reconciliation is off. */
+  PAYSTACK_KEY_ENCRYPTION_KEY: blankAsUnset(envSchema.shape.PAYSTACK_KEY_ENCRYPTION_KEY.optional()),
+  /** When the daily reconciliation runs, in Africa/Accra time. */
+  RECONCILIATION_CRON: blankAsUnset(
+    z.string().regex(CRON_PATTERN, "RECONCILIATION_CRON must have five cron fields, e.g. \"0 6 * * *\"").default("0 6 * * *"),
+  ),
+  /** How many days of settlements each run compares. */
+  RECONCILIATION_DAYS: blankAsUnset(z.coerce.number().int().min(1).max(90).default(14)),
 });
 
 export interface WorkerConfig {
   readonly redisUrl: string;
   readonly concurrency: number;
+  /** Comparing Paystack settlements with the ledger; null when the encryption key is not set. */
+  readonly reconciliation: ReconciliationConfig | null;
+}
+
+export interface ReconciliationConfig {
+  readonly paystackKeyEncryptionKey: Buffer;
+  /** Cron pattern, evaluated in Africa/Accra. */
+  readonly cron: string;
+  readonly periodDays: number;
 }
 
 /**
- * Environment for the payment-posting worker (src/worker.ts). It never verifies service tokens
- * or Paystack keys, so unlike the API it does not need AUTH_SECRET or the encryption key.
+ * Environment for the worker (src/worker.ts). Posting payments never verifies service tokens
+ * or Paystack keys, so unlike the API it does not need AUTH_SECRET; it needs the encryption key
+ * only to reconcile, which calls Paystack as each business.
  *
  * @throws Error listing every invalid variable.
  */
@@ -143,5 +164,17 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
   if (!parsed.success) {
     throw new Error(`Invalid worker environment:\n${z.prettifyError(parsed.error)}`);
   }
-  return { redisUrl: parsed.data.REDIS_URL, concurrency: parsed.data.WORKER_CONCURRENCY };
+  const { REDIS_URL, WORKER_CONCURRENCY, PAYSTACK_KEY_ENCRYPTION_KEY, RECONCILIATION_CRON, RECONCILIATION_DAYS } =
+    parsed.data;
+  return {
+    redisUrl: REDIS_URL,
+    concurrency: WORKER_CONCURRENCY,
+    reconciliation: PAYSTACK_KEY_ENCRYPTION_KEY
+      ? {
+          paystackKeyEncryptionKey: PAYSTACK_KEY_ENCRYPTION_KEY,
+          cron: RECONCILIATION_CRON.trim().replace(/\s+/g, " "),
+          periodDays: RECONCILIATION_DAYS,
+        }
+      : null,
+  };
 }
