@@ -1,5 +1,19 @@
 import { z } from "zod";
 import { PaystackError } from "./errors.js";
+import {
+  listSettlementsInputSchema,
+  pageMetaSchema,
+  pageOptionsSchema,
+  settlementSchema,
+  settlementTransactionSchema,
+  toSettlement,
+  toSettlementTransaction,
+  type ListSettlementsInput,
+  type PageOptions,
+  type PaystackPage,
+  type PaystackSettlement,
+  type PaystackSettlementTransaction,
+} from "./settlements.js";
 
 export const PAYSTACK_BASE_URL = "https://api.paystack.co";
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -59,7 +73,17 @@ export interface PaystackClient {
    * check that a secret key is genuine before we store it.
    */
   fetchBalances(): Promise<PaystackBalance[]>;
+  /** One page of the payouts Paystack made (or is making) to the bank between two moments. */
+  listSettlements(input: ListSettlementsInput): Promise<PaystackPage<PaystackSettlement>>;
+  /** One page of the transactions paid out in a settlement. */
+  listSettlementTransactions(
+    settlementId: string,
+    options?: PageOptions,
+  ): Promise<PaystackPage<PaystackSettlementTransaction>>;
 }
+
+/** Settlement ids go into a URL path, so only plain id characters are allowed. */
+const SETTLEMENT_ID_PATTERN = /^[A-Za-z0-9_-]{1,100}$/;
 
 const initializeDataSchema = z.object({
   authorization_url: z.url(),
@@ -72,11 +96,21 @@ const balanceDataSchema = z.array(
 );
 
 /** Every Paystack response is wrapped in `{ status, message, data }`. */
+const successEnvelopeSchema = z.looseObject({ status: z.literal(true) });
+
 const errorEnvelopeSchema = z.object({ status: z.literal(false), message: z.string() });
 
 /** Creates a client bound to one secret key. Cheap: create one per business per request. */
 export function createPaystackClient(options: PaystackClientOptions): PaystackClient {
-  const request = createRequester(options);
+  const send = createRequester(options);
+  /** For endpoints whose answer is just `data`. */
+  const request = async <T>(method: "GET" | "POST", path: string, dataSchema: z.ZodType<T>, body?: unknown) =>
+    (await send(method, path, z.object({ data: dataSchema }), body)).data;
+  /** For list endpoints: `data` is an array and `meta` says which page it is. */
+  const requestPage = async <Raw, T>(path: string, itemSchema: z.ZodType<Raw>, toItem: (raw: Raw) => T) => {
+    const { data, meta } = await send("GET", path, z.object({ data: z.array(itemSchema), meta: pageMetaSchema }));
+    return { items: data.map(toItem), page: meta.page, pageCount: meta.pageCount };
+  };
 
   return {
     async initializeTransaction(input) {
@@ -106,13 +140,45 @@ export function createPaystackClient(options: PaystackClientOptions): PaystackCl
     async fetchBalances() {
       return request("GET", "/balance", balanceDataSchema);
     },
+
+    async listSettlements(input) {
+      const parsed = listSettlementsInputSchema.safeParse(input);
+      if (!parsed.success) {
+        throw new PaystackError("INVALID_REQUEST", `Invalid settlement query: ${z.prettifyError(parsed.error)}`);
+      }
+      const { from, to, page, perPage } = parsed.data;
+      const query = new URLSearchParams({
+        from: from.toISOString(),
+        to: to.toISOString(),
+        page: String(page),
+        perPage: String(perPage),
+      });
+      return requestPage(`/settlement?${query}`, settlementSchema, toSettlement);
+    },
+
+    async listSettlementTransactions(settlementId, options = {}) {
+      const parsed = pageOptionsSchema.safeParse(options);
+      if (!SETTLEMENT_ID_PATTERN.test(settlementId) || !parsed.success) {
+        throw new PaystackError("INVALID_REQUEST", "Invalid settlement id or page options.");
+      }
+      const query = new URLSearchParams({ page: String(parsed.data.page), perPage: String(parsed.data.perPage) });
+      return requestPage(
+        `/settlement/${settlementId}/transactions?${query}`,
+        settlementTransactionSchema,
+        toSettlementTransaction,
+      );
+    },
   };
 }
 
+/**
+ * Sends one request and checks the envelope. `envelopeSchema` describes everything but
+ * `status` (usually `{ data }`, plus `meta` on lists).
+ */
 type Requester = <T>(
   method: "GET" | "POST",
   path: string,
-  dataSchema: z.ZodType<T>,
+  envelopeSchema: z.ZodType<T>,
   body?: unknown,
 ) => Promise<T>;
 
@@ -124,7 +190,7 @@ function createRequester({
 }: PaystackClientOptions): Requester {
   const origin = baseUrl.replace(/\/+$/, "");
 
-  return async (method, path, dataSchema, body) => {
+  return async (method, path, envelopeSchema, body) => {
     let response: Response;
     try {
       response = await fetchImpl(`${origin}${path}`, {
@@ -150,16 +216,17 @@ function createRequester({
     const payload = await readJson(response);
     if (!response.ok) throw errorFromResponse(response.status, payload);
 
-    const envelope = z.object({ status: z.literal(true), data: dataSchema }).safeParse(payload);
-    if (!envelope.success) {
+    const succeeded = successEnvelopeSchema.safeParse(payload).success;
+    const envelope = envelopeSchema.safeParse(payload);
+    if (!succeeded || !envelope.success) {
       throw new PaystackError(
         "INVALID_RESPONSE",
         `Unexpected response from Paystack ${method} ${path}`,
         response.status,
-        { cause: envelope.error },
+        { cause: envelope.error ?? payload },
       );
     }
-    return envelope.data.data;
+    return envelope.data;
   };
 }
 

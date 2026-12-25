@@ -39,3 +39,12 @@ export {
   type ParseWebhookResult,
   type PaystackWebhookEvent,
 } from "./webhook-event.js";
+export {
+  MAX_PAGE_SIZE,
+  listSettlementsInputSchema,
+  type ListSettlementsInput,
+  type PageOptions,
+  type PaystackPage,
+  type PaystackSettlement,
+  type PaystackSettlementTransaction,
+} from "./settlements.js";
