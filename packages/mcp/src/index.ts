@@ -30,3 +30,4 @@ export type {
 export { createPaystackMcpServer } from "./server.js";
 export { READ_ONLY, type ToolContext } from "./tools/shared.js";
 export { formatMoney, type Money } from "./format.js";
+export { main, type MainOptions, type MainResult } from "./main.js";
