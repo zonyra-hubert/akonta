@@ -27,3 +27,6 @@ export type {
   PaystackTransaction,
   PaystackTransactionTotals,
 } from "./types.js";
+export { createPaystackMcpServer } from "./server.js";
+export { READ_ONLY, type ToolContext } from "./tools/shared.js";
+export { formatMoney, type Money } from "./format.js";
