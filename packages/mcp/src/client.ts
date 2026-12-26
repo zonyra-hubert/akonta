@@ -85,7 +85,7 @@ export function createPaystackReadClient(options: PaystackReadClientOptions): Pa
   const get = createRequester(options);
 
   return {
-    listTransactions: (request) =>
+    listTransactions: async (request) =>
       getPage(get, "/transaction", transactionSchema, toTransaction, {
         ...pageQuery(request),
         ...rangeQuery(request),
@@ -120,7 +120,7 @@ export function createPaystackReadClient(options: PaystackReadClientOptions): Pa
       };
     },
 
-    listCustomers: (request) =>
+    listCustomers: async (request) =>
       getPage(get, "/customer", customerSchema, toCustomer, { ...pageQuery(request), ...rangeQuery(request) }),
 
     async fetchCustomer(emailOrCode) {
@@ -137,7 +137,7 @@ export function createPaystackReadClient(options: PaystackReadClientOptions): Pa
       return data.map(({ currency, balance }) => ({ currency, balanceMinor: balance }));
     },
 
-    listSettlements: (request) =>
+    listSettlements: async (request) =>
       getPage(get, "/settlement", settlementSchema, toSettlement, { ...pageQuery(request), ...rangeQuery(request) }),
   };
 }
