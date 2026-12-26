@@ -7,3 +7,4 @@ export {
   type PaystackMode,
   type ServerConfig,
 } from "./config.js";
+export { PaystackError, isPaystackError, type PaystackErrorCode } from "./errors.js";
