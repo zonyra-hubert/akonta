@@ -8,3 +8,19 @@ export {
   type ServerConfig,
 } from "./config.js";
 export { PaystackError, isPaystackError, type PaystackErrorCode } from "./errors.js";
+export {
+  createPaystackReadClient,
+  type DateRange,
+  type ListTransactionsRequest,
+  type PageRequest,
+  type PaystackReadClient,
+  type PaystackReadClientOptions,
+  type TransactionStatus,
+} from "./client.js";
+export { MAX_PAGE_SIZE, type PaystackPage } from "./schemas.js";
+export type {
+  CurrencyAmount,
+  PaystackCustomerSummary,
+  PaystackTransaction,
+  PaystackTransactionTotals,
+} from "./types.js";
