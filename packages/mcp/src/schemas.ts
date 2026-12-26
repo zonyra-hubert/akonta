@@ -92,3 +92,30 @@ export const transactionTotalsSchema = z.looseObject({
   total_volume_by_currency: z.array(currencyAmountSchema).default([]),
   pending_transfers_by_currency: z.array(currencyAmountSchema).default([]),
 });
+
+export const customerSchema = z.looseObject({
+  id: idSchema,
+  email: z.string().max(320),
+  customer_code: z.string().min(1).max(100),
+  first_name: optionalTextSchema,
+  last_name: optionalTextSchema,
+  phone: optionalTextSchema,
+  createdAt: timestampSchema.nullish(),
+  created_at: timestampSchema.nullish(),
+});
+
+export const balanceSchema = z.looseObject({ currency: currencySchema, balance: minorUnitsSchema });
+
+export const settlementSchema = z.looseObject({
+  id: idSchema,
+  /** e.g. "success", "processing", "pending" or "failed". */
+  status: z.string().min(1).max(30),
+  currency: currencySchema,
+  /** What was paid out to the bank: the transactions' amounts less their fees. */
+  total_amount: minorUnitsSchema,
+  total_fees: minorUnitsSchema.nullish(),
+  /** The settled transactions' gross amount. */
+  total_processed: minorUnitsSchema.nullish(),
+  settlement_date: timestampSchema.nullish(),
+  createdAt: timestampSchema.nullish(),
+});

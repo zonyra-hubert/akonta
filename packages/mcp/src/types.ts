@@ -44,3 +44,34 @@ export interface PaystackTransactionTotals {
   /** Money collected but not yet paid out, per currency. */
   readonly pendingPayout: readonly CurrencyAmount[];
 }
+
+export interface PaystackCustomer {
+  /** Paystack's numeric id, which the transactions list filters by. */
+  readonly id: string;
+  readonly email: string;
+  readonly code: string;
+  readonly name: string | null;
+  readonly phone: string | null;
+  readonly createdAt: Date | null;
+}
+
+/** Money held by Paystack for the integration in one currency. */
+export interface PaystackBalance {
+  readonly currency: string;
+  readonly balanceMinor: number;
+}
+
+/** A payout of collected money to the merchant's bank. */
+export interface PaystackSettlement {
+  readonly id: string;
+  readonly status: string;
+  readonly currency: string;
+  /** Paid out to the bank, in minor units. */
+  readonly netMinor: number;
+  /** Paystack's fees on the settled transactions; null when Paystack sent none. */
+  readonly feesMinor: number | null;
+  /** The settled transactions' gross amount; null when Paystack sent none. */
+  readonly grossMinor: number | null;
+  /** When the money was (or will be) paid out. */
+  readonly settledAt: Date | null;
+}

@@ -20,7 +20,10 @@ export {
 export { MAX_PAGE_SIZE, type PaystackPage } from "./schemas.js";
 export type {
   CurrencyAmount,
+  PaystackBalance,
+  PaystackCustomer,
   PaystackCustomerSummary,
+  PaystackSettlement,
   PaystackTransaction,
   PaystackTransactionTotals,
 } from "./types.js";

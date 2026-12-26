@@ -2,12 +2,21 @@ import { z } from "zod";
 import { createRequester, type GetRequester } from "./http.js";
 import {
   MAX_PAGE_SIZE,
+  balanceSchema,
+  customerSchema,
   pageMetaSchema,
+  settlementSchema,
   transactionSchema,
   transactionTotalsSchema,
   type PaystackPage,
 } from "./schemas.js";
-import type { PaystackTransaction, PaystackTransactionTotals } from "./types.js";
+import type {
+  PaystackBalance,
+  PaystackCustomer,
+  PaystackSettlement,
+  PaystackTransaction,
+  PaystackTransactionTotals,
+} from "./types.js";
 
 export interface PaystackReadClientOptions {
   readonly secretKey: string;
@@ -54,10 +63,23 @@ export interface PaystackReadClient {
    */
   verifyTransaction(reference: string): Promise<PaystackTransaction>;
   transactionTotals(range: DateRange): Promise<PaystackTransactionTotals>;
+  /** Customers created in the range, newest first. */
+  listCustomers(request: PageRequest & DateRange): Promise<PaystackPage<PaystackCustomer>>;
+  /**
+   * @param emailOrCode a customer's email address or Paystack code (CUS_…).
+   * @throws PaystackError NOT_FOUND when there is no such customer.
+   */
+  fetchCustomer(emailOrCode: string): Promise<PaystackCustomer>;
+  /** What Paystack holds for the integration, per currency. */
+  fetchBalances(): Promise<PaystackBalance[]>;
+  /** Payouts to the bank in the range. */
+  listSettlements(request: PageRequest & DateRange): Promise<PaystackPage<PaystackSettlement>>;
 }
 
 /** Values that go into a URL path: plain id and reference characters only. */
 const PATH_SEGMENT_PATTERN = /^[A-Za-z0-9._=-]{1,200}$/;
+const CUSTOMER_CODE_PATTERN = /^CUS_[A-Za-z0-9]{1,100}$/;
+const customerEmailSchema = z.email().max(320);
 
 export function createPaystackReadClient(options: PaystackReadClientOptions): PaystackReadClient {
   const get = createRequester(options);
@@ -97,6 +119,26 @@ export function createPaystackReadClient(options: PaystackReadClientOptions): Pa
         })),
       };
     },
+
+    listCustomers: (request) =>
+      getPage(get, "/customer", customerSchema, toCustomer, { ...pageQuery(request), ...rangeQuery(request) }),
+
+    async fetchCustomer(emailOrCode) {
+      const { data } = await get(
+        `/customer/${customerKey(emailOrCode)}`,
+        {},
+        z.object({ data: customerSchema }),
+      );
+      return toCustomer(data);
+    },
+
+    async fetchBalances() {
+      const { data } = await get("/balance", {}, z.object({ data: z.array(balanceSchema) }));
+      return data.map(({ currency, balance }) => ({ currency, balanceMinor: balance }));
+    },
+
+    listSettlements: (request) =>
+      getPage(get, "/settlement", settlementSchema, toSettlement, { ...pageQuery(request), ...rangeQuery(request) }),
   };
 }
 
@@ -132,6 +174,14 @@ export function pathSegment(value: string): string {
   return value;
 }
 
+/** A customer's code as is, or their email lower-cased and URL-encoded (it may contain `+`). */
+export function customerKey(emailOrCode: string): string {
+  const value = emailOrCode.trim();
+  if (CUSTOMER_CODE_PATTERN.test(value)) return value;
+  if (customerEmailSchema.safeParse(value).success) return encodeURIComponent(value.toLowerCase());
+  throw new RangeError("Expected a customer email address or code (CUS_…)");
+}
+
 export function toTransaction(raw: z.output<typeof transactionSchema>): PaystackTransaction {
   const customer = raw.customer;
   const name = customer ? [customer.first_name, customer.last_name].filter(Boolean).join(" ") : "";
@@ -149,5 +199,29 @@ export function toTransaction(raw: z.output<typeof transactionSchema>): Paystack
     customer: customer
       ? { email: customer.email.toLowerCase(), code: customer.customer_code || null, name: name || null }
       : null,
+  };
+}
+
+function toCustomer(raw: z.output<typeof customerSchema>): PaystackCustomer {
+  const name = [raw.first_name, raw.last_name].filter(Boolean).join(" ");
+  return {
+    id: raw.id,
+    email: raw.email.toLowerCase(),
+    code: raw.customer_code,
+    name: name || null,
+    phone: raw.phone,
+    createdAt: raw.createdAt ?? raw.created_at ?? null,
+  };
+}
+
+function toSettlement(raw: z.output<typeof settlementSchema>): PaystackSettlement {
+  return {
+    id: raw.id,
+    status: raw.status,
+    currency: raw.currency,
+    netMinor: raw.total_amount,
+    feesMinor: raw.total_fees ?? null,
+    grossMinor: raw.total_processed ?? null,
+    settledAt: raw.settlement_date ?? raw.createdAt ?? null,
   };
 }
