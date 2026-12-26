@@ -1,3 +1,71 @@
 # paystack-mcp
 
-A Model Context Protocol server that gives Claude read-only access to Paystack transactions and customers. Extracted from Akonta on day 18 and published to npm on day 19.
+A [Model Context Protocol](https://modelcontextprotocol.io) server that gives Claude (or any MCP client) **read-only** access to a Paystack account: transactions, totals, customers, balances and settlements. Built on the official MCP TypeScript SDK; extracted from [Akonta](../../README.md), whose agent needed the same answers.
+
+> Status: works from this repo today. npm publishing, Claude Desktop setup and worked examples come on day 19.
+
+## Run it
+
+```bash
+pnpm --filter paystack-mcp build
+PAYSTACK_SECRET_KEY=sk_test_… node packages/mcp/dist/cli.js
+```
+
+It speaks MCP over stdio, so an MCP client normally starts it for you. To try the tools by hand, open it in the MCP Inspector:
+
+```bash
+PAYSTACK_SECRET_KEY=sk_test_… npx @modelcontextprotocol/inspector node packages/mcp/dist/cli.js
+```
+
+## Configuration
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `PAYSTACK_SECRET_KEY` | yes | A Paystack secret key. Test keys (`sk_test_…`) work out of the box. |
+| `PAYSTACK_ALLOW_LIVE` | no | Set to `true` to accept a live key (`sk_live_…`). Off by default, so real customers' data is only ever shared with a model on purpose. |
+| `PAYSTACK_TIMEOUT_MS` | no | Per-request timeout, 1000 to 60000 ms. Default 10000. |
+| `PAYSTACK_BASE_URL` | no | Another API origin, e.g. a local stub. Must be `https`, or `http` on localhost. |
+
+A bad configuration stops the server before it starts, with every problem listed on stderr (the key itself is never printed).
+
+## Tools
+
+All tools only read. Each is annotated `readOnlyHint: true`, and the HTTP layer underneath can only send `GET`s, so nothing here can charge, refund or change anything.
+
+| Tool | What it answers |
+| --- | --- |
+| `list_transactions` | Transactions, newest first, a page at a time; filter by `status` (`success`, `failed`, `abandoned`), `from`/`to`, `customer` (email or `CUS_…` code) or exact `amount` |
+| `find_transaction` | One transaction by `reference` or numeric `id` |
+| `transaction_totals` | How many transactions, successful volume and money not yet paid out, per currency, for a period |
+| `list_customers` | Customers, newest first, optionally created in a period |
+| `get_customer` | One customer by email or `CUS_…` code |
+| `get_balance` | What Paystack holds for the account now, per currency |
+| `list_settlements` | Payouts to the bank: net, fees and gross |
+
+### Conventions
+
+- **Money is exact.** Every amount comes as `{ "minor": 25000, "currency": "GHS", "formatted": "GHS 250.00" }`. `minor` is whole pesewas (kobo, cents), straight from Paystack and never converted through floating point; `formatted` is what a model should quote. Amounts you pass in (`amount: 250.5`) are major units with at most two decimals.
+- **Periods are UTC**, which is also Ghana time. `from` and `to` take `YYYY-MM-DD` or an ISO-8601 date-time; a bare `to` date covers that whole day.
+- **Lists say when there is more.** Each page carries `page`, `pageCount`, `total`, `shown` and `hasMore`. For sums, use `transaction_totals` rather than adding pages up.
+- **Every result says `mode`** (`test` or `live`), so an answer never passes test data off as real.
+- **Errors are results, not crashes.** A missing record, a rejected key, a rate limit or a bad filter comes back as an error result with a plain explanation the model can relay. Paystack's raw messages, URLs and keys are never passed on.
+
+## Use it as a library
+
+```ts
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { createPaystackMcpServer, createPaystackReadClient, loadConfig } from "paystack-mcp";
+
+const config = loadConfig(process.env);
+const server = createPaystackMcpServer({ client: createPaystackReadClient(config), mode: config.mode });
+await server.connect(new StdioServerTransport());
+```
+
+## Develop
+
+```bash
+pnpm --filter paystack-mcp test        # unit tests, plus every tool through an in-memory MCP client
+pnpm --filter paystack-mcp typecheck
+```
+
+Tests never call Paystack: the client takes an injected `fetch`.
