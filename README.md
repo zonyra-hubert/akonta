@@ -28,7 +28,7 @@ packages/
   paystack/   typed Paystack API client and webhook signature/event helpers
   service-auth/ short-lived tokens the web app uses to call the API for a user
   eval-runner/ runs the real agent over seeded books for the eval suite
-  mcp/        paystack-mcp server
+  mcp/        paystack-mcp: standalone MCP server with read-only Paystack tools
   tsconfig/   shared TypeScript configs
 evals/        Python eval suite: questions with known answers, scored pass/fail
 ```
@@ -209,6 +209,17 @@ The web app never sends a session cookie or key to the API from the browser. Its
 Errors always look like `{ "error": { "code": "…", "message": "…" } }`.
 
 Database commands (`db:generate`, `db:migrate`, `db:deploy`, `db:studio`) and the schema conventions are documented in [packages/db](./packages/db/README.md).
+
+### paystack-mcp
+
+`packages/mcp` is a standalone [MCP](https://modelcontextprotocol.io) server that lets Claude (or any MCP client) read a Paystack account directly: transactions, totals, customers, balances and settlements. It is read-only by construction (its HTTP layer can only send `GET`s), refuses live keys unless `PAYSTACK_ALLOW_LIVE=true`, and reports money as exact minor units plus quotable text.
+
+```bash
+pnpm --filter paystack-mcp build
+PAYSTACK_SECRET_KEY=sk_test_… npx @modelcontextprotocol/inspector node packages/mcp/dist/cli.js
+```
+
+See [packages/mcp](./packages/mcp/README.md) for the tools and their conventions.
 
 ## Tests
 
