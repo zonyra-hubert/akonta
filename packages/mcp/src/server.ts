@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { registerAccountTools } from "./tools/accounts.js";
 import { registerTransactionTools } from "./tools/transactions.js";
 import type { ToolContext } from "./tools/shared.js";
 import { SERVER_NAME, SERVER_VERSION } from "./version.js";
@@ -16,5 +17,6 @@ const INSTRUCTIONS =
 export function createPaystackMcpServer(context: ToolContext): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: INSTRUCTIONS });
   registerTransactionTools(server, context);
+  registerAccountTools(server, context);
   return server;
 }
