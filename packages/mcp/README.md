@@ -1,6 +1,6 @@
 # paystack-mcp
 
-A [Model Context Protocol](https://modelcontextprotocol.io) server that gives Claude (or any MCP client) **read-only** access to a Paystack account: transactions, totals, customers, balances and settlements. Built on the official MCP TypeScript SDK; extracted from [Akonta](../../README.md), whose agent needed the same answers.
+A [Model Context Protocol](https://modelcontextprotocol.io) server that gives Claude (or any MCP client) **read-only** access to a Paystack account: transactions, totals, customers, balances and settlements. Built on the official MCP TypeScript SDK; extracted from [Akonta](https://github.com/zonyra-hubert/akonta), whose agent needed the same answers.
 
 The npm package is **`@zonyra-hubert/paystack-mcp`** (the unscoped `paystack-mcp` name belongs to an unrelated package); the command it installs is still `paystack-mcp`, and so is the name it reports to MCP clients.
 

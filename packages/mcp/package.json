@@ -1,8 +1,28 @@
 {
   "name": "@zonyra-hubert/paystack-mcp",
   "version": "0.1.0",
-  "private": true,
   "description": "Model Context Protocol server exposing read-only Paystack tools: transactions, customers, balances and settlements",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "paystack",
+    "claude",
+    "ghana",
+    "payments",
+    "llm",
+    "ai-agent"
+  ],
+  "license": "MIT",
+  "author": "Hubert Zonyra (https://github.com/zonyra-hubert)",
+  "homepage": "https://github.com/zonyra-hubert/akonta/tree/main/packages/mcp#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zonyra-hubert/akonta.git",
+    "directory": "packages/mcp"
+  },
+  "bugs": {
+    "url": "https://github.com/zonyra-hubert/akonta/issues"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -13,10 +33,12 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "README.md"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -36,5 +58,8 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
