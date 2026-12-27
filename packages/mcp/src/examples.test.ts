@@ -25,7 +25,8 @@ const binTarget = z
   .bin["paystack-mcp"]!.replace(/^\.\//, "");
 
 const examples = readdirSync(examplesDir)
-  .filter((file) => file.endsWith(".json"))
+  // tsconfig.json typechecks the TypeScript examples; every other JSON file is a client config.
+  .filter((file) => file.endsWith(".json") && file !== "tsconfig.json")
   .map((file) => ({ file, config: clientConfig.parse(JSON.parse(readFileSync(new URL(file, examplesDir), "utf8"))) }));
 
 describe("example client configs", () => {

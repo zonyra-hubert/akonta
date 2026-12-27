@@ -105,6 +105,15 @@ const server = createPaystackMcpServer({ client: createPaystackReadClient(config
 await server.connect(new StdioServerTransport());
 ```
 
+## Drive it from code
+
+[examples/totals.ts](./examples/totals.ts) is a complete MCP client: it starts the built server over stdio, lists the tools and asks for this month's totals. Node 22.18+ runs it directly:
+
+```bash
+pnpm --filter @zonyra-hubert/paystack-mcp build
+PAYSTACK_SECRET_KEY=sk_test_… node packages/mcp/examples/totals.ts
+```
+
 ## Develop
 
 From a checkout of the Akonta repo:

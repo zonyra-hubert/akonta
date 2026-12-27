@@ -44,7 +44,7 @@
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p examples/tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
     "prepack": "pnpm run clean && pnpm run build && pnpm run test",
