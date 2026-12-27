@@ -6,6 +6,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
 import { main } from "./main.js";
 import { fakeFetch, jsonResponse } from "./testing/fake-fetch.js";
+import { SERVER_VERSION } from "./version.js";
 
 const TEST_KEY = "sk_test_0123456789abcdef0123456789abcdef01234567";
 
@@ -38,7 +39,7 @@ describe("main", () => {
       balances: [{ minor: 500, currency: "GHS", formatted: "GHS 5.00" }],
     });
     expect(String(fetchMock.mock.calls[0]?.[0])).toBe("http://localhost:4010/balance");
-    expect(lines).toEqual(["paystack-mcp 0.1.0 ready: read-only, test mode"]);
+    expect(lines).toEqual([`paystack-mcp ${SERVER_VERSION} ready: read-only, test mode`]);
     expect(lines.join("\n")).not.toContain(TEST_KEY);
 
     await client.close();

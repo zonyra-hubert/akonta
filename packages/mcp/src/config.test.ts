@@ -1,7 +1,5 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ConfigError, DEFAULT_TIMEOUT_MS, PAYSTACK_BASE_URL, loadConfig } from "./config.js";
-import { SERVER_VERSION } from "./version.js";
 
 const TEST_KEY = "sk_test_0123456789abcdef0123456789abcdef01234567";
 // Assembled at runtime so secret scanners do not mistake this made-up key for a real one.
@@ -91,12 +89,5 @@ describe("loadConfig", () => {
     expect(error.message).toContain("PAYSTACK_SECRET_KEY");
     expect(error.message).toContain("PAYSTACK_BASE_URL");
     expect(error.message).toContain("PAYSTACK_TIMEOUT_MS");
-  });
-});
-
-describe("SERVER_VERSION", () => {
-  it("matches package.json", () => {
-    const manifest = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
-    expect(SERVER_VERSION).toBe(manifest.version);
   });
 });

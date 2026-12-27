@@ -1,4 +1,4 @@
-export { SERVER_NAME, SERVER_VERSION } from "./version.js";
+export { PACKAGE_NAME, SERVER_NAME, SERVER_VERSION } from "./version.js";
 export {
   ConfigError,
   DEFAULT_TIMEOUT_MS,
