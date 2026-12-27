@@ -43,6 +43,24 @@ PAYSTACK_SECRET_KEY=sk_test_… npx @modelcontextprotocol/inspector npx -y @zony
 
 The key lives only in that file on your machine and in the server's environment: tools never return it and the server never logs it. To read live data instead, put an `sk_live_` key there and add `"PAYSTACK_ALLOW_LIVE": "true"` to `env`; do that only once you are happy with what the assistant does with test data.
 
+## Use it with other MCP clients
+
+**Claude Code.** Add it for yourself, across projects:
+
+```bash
+claude mcp add paystack --scope user -e PAYSTACK_SECRET_KEY=sk_test_… -- npx -y @zonyra-hubert/paystack-mcp
+```
+
+Or share it with a team through a project's `.mcp.json` ([examples/mcp.json](./examples/mcp.json)). It reads the key from each person's own environment with `${PAYSTACK_SECRET_KEY}`, so the file can be committed without a key in it.
+
+**Cursor, Windsurf and other clients** that use the same `mcpServers` format (Cursor: `~/.cursor/mcp.json`, or `.cursor/mcp.json` in a project) take the Claude Desktop entry as it is.
+
+**From a checkout** instead of npm, build once and point the client at the built CLI with an absolute path ([examples/local-checkout.json](./examples/local-checkout.json)):
+
+```json
+{ "command": "node", "args": ["/absolute/path/to/akonta/packages/mcp/dist/cli.js"] }
+```
+
 ## Configuration
 
 | Variable | Required | Meaning |
