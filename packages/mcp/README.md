@@ -94,6 +94,43 @@ All tools only read. Each is annotated `readOnlyHint: true`, and the HTTP layer 
 - **Every result says `mode`** (`test` or `live`), so an answer never passes test data off as real.
 - **Errors are results, not crashes.** A missing record, a rejected key, a rate limit or a bad filter comes back as an error result with a plain explanation the model can relay. Paystack's raw messages, URLs and keys are never passed on.
 
+## Ask it
+
+Questions an owner might ask, and the tools Claude reaches for:
+
+| Ask | Tools |
+| --- | --- |
+| "How much did we take this month, and how much is still waiting to be paid out?" | `transaction_totals` |
+| "Did Ama Mensah's payment yesterday go through?" | `list_transactions` (by `customer`, `from`/`to`) |
+| "Find the transaction with reference akt-mj3k2c1x-9f2c4e7a." | `find_transaction` |
+| "Which payments failed this week?" | `list_transactions` (`status: failed`) |
+| "Is there a payment of exactly GHS 250.50 today?" | `list_transactions` (`amount: 250.5`) |
+| "How much does Paystack hold for us right now?" | `get_balance` |
+| "When was our last payout, and what were the fees?" | `list_settlements` |
+| "Who are our newest customers?" | `list_customers` |
+
+A tool answers with JSON the model reads (and quotes the `formatted` amounts from). `transaction_totals` for a month, for example:
+
+```json
+{
+  "mode": "test",
+  "transactionCount": 3,
+  "volume": [{ "minor": 75050, "currency": "GHS", "formatted": "GHS 750.50" }],
+  "pendingPayout": [{ "minor": 25000, "currency": "GHS", "formatted": "GHS 250.00" }]
+}
+```
+
+Asking it to refund, charge or create anything gets a plain "this server can only read" from the model: there is no such tool to call.
+
+## Troubleshooting
+
+- **The tools do not show up in Claude Desktop.** Quit the app fully (not just the window) and reopen it. Then read the server's log: on macOS `~/Library/Logs/Claude/mcp-server-paystack.log`, on Windows `%APPDATA%\Claude\logs\mcp-server-paystack.log`. Configuration problems are listed there, one per line.
+- **"PAYSTACK_SECRET_KEY is required" or "is not a Paystack secret key".** The `env` block is missing, misspelt, or holds the public key (`pk_…`). Copy the *secret* key.
+- **"is a live key".** Live keys are refused unless you add `"PAYSTACK_ALLOW_LIVE": "true"`. Use the test key while trying things out.
+- **`npx` is not found** (often on Windows, or with Node installed through a version manager). Use the full path to `npx` as `command`, or on Windows `"command": "cmd"` with `"args": ["/c", "npx", "-y", "@zonyra-hubert/paystack-mcp"]`.
+- **"Paystack rejected the secret key".** The key was revoked or rotated, or belongs to another account; copy a fresh one from the dashboard.
+- **Check the install on its own** with `npx -y @zonyra-hubert/paystack-mcp --help`, which needs no key and starts nothing.
+
 ## Use it as a library
 
 ```ts
