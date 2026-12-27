@@ -214,12 +214,14 @@ Database commands (`db:generate`, `db:migrate`, `db:deploy`, `db:studio`) and th
 
 `packages/mcp` is a standalone [MCP](https://modelcontextprotocol.io) server that lets Claude (or any MCP client) read a Paystack account directly: transactions, totals, customers, balances and settlements. It is read-only by construction (its HTTP layer can only send `GET`s), refuses live keys unless `PAYSTACK_ALLOW_LIVE=true`, and reports money as exact minor units plus quotable text.
 
+It is published on npm as `@zonyra-hubert/paystack-mcp`, so Claude Desktop, Claude Code or any MCP client can run it with `npx -y @zonyra-hubert/paystack-mcp` and a test key in its `env`. From this repo:
+
 ```bash
 pnpm --filter @zonyra-hubert/paystack-mcp build
 PAYSTACK_SECRET_KEY=sk_test_… npx @modelcontextprotocol/inspector node packages/mcp/dist/cli.js
 ```
 
-See [packages/mcp](./packages/mcp/README.md) for the tools and their conventions.
+See [packages/mcp](./packages/mcp/README.md) for client setup (with [example configs](./packages/mcp/examples)), the tools and their conventions, and [PUBLISHING.md](./packages/mcp/PUBLISHING.md) for cutting a release.
 
 ## Tests
 

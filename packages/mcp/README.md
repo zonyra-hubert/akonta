@@ -162,4 +162,4 @@ pnpm --filter @zonyra-hubert/paystack-mcp test       # unit tests, plus every to
 pnpm --filter @zonyra-hubert/paystack-mcp typecheck
 ```
 
-Tests never call Paystack: the client takes an injected `fetch`.
+Tests never call Paystack: the client takes an injected `fetch`. They also check the example configs, that this README lists every tool, and what `npm publish` would upload. Releases: [PUBLISHING.md](./PUBLISHING.md); changes: [CHANGELOG.md](./CHANGELOG.md).

@@ -45,11 +45,12 @@ describe.skipIf(!built)("published package", () => {
     files = packedFiles();
   }, 60_000);
 
-  it("holds only the build, the manifest, the README and the licence", () => {
-    for (const required of ["package.json", "README.md", "LICENSE", "dist/cli.js", "dist/index.js", "dist/index.d.ts"]) {
+  it("holds only the build, the manifest, the README, the licence and the changelog", () => {
+    const topLevel = ["package.json", "README.md", "LICENSE", "CHANGELOG.md"];
+    for (const required of [...topLevel, "dist/cli.js", "dist/index.js", "dist/index.d.ts"]) {
       expect(files).toContain(required);
     }
-    const unexpected = files.filter((path) => !["package.json", "README.md", "LICENSE"].includes(path) && !path.startsWith("dist/"));
+    const unexpected = files.filter((path) => !topLevel.includes(path) && !path.startsWith("dist/"));
     expect(unexpected).toEqual([]);
   });
 
