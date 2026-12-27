@@ -1,5 +1,5 @@
 {
-  "name": "paystack-mcp",
+  "name": "@zonyra-hubert/paystack-mcp",
   "version": "0.1.0",
   "private": true,
   "description": "Model Context Protocol server exposing read-only Paystack tools: transactions, customers, balances and settlements",

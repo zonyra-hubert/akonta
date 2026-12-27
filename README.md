@@ -12,7 +12,7 @@ A trader connects Paystack and every payment lands in a double-entry ledger that
 - **Payments backend**: Paystack webhooks with signature checks and idempotency, so a retried event never posts twice
 - **Double-entry ledger**: PostgreSQL + Prisma, amounts stored as integer pesewas
 - **AI agent**: Claude tool use over the ledger, with human approval for any write action
-- **`paystack-mcp`**: a standalone MCP server published to npm
+- **`paystack-mcp`**: a standalone MCP server published to npm as `@zonyra-hubert/paystack-mcp`
 - **Eval suite (Python)**: scored questions that measure answer accuracy and hallucination rate
 
 ## Repository layout
@@ -215,7 +215,7 @@ Database commands (`db:generate`, `db:migrate`, `db:deploy`, `db:studio`) and th
 `packages/mcp` is a standalone [MCP](https://modelcontextprotocol.io) server that lets Claude (or any MCP client) read a Paystack account directly: transactions, totals, customers, balances and settlements. It is read-only by construction (its HTTP layer can only send `GET`s), refuses live keys unless `PAYSTACK_ALLOW_LIVE=true`, and reports money as exact minor units plus quotable text.
 
 ```bash
-pnpm --filter paystack-mcp build
+pnpm --filter @zonyra-hubert/paystack-mcp build
 PAYSTACK_SECRET_KEY=sk_test_… npx @modelcontextprotocol/inspector node packages/mcp/dist/cli.js
 ```
 

@@ -2,12 +2,12 @@
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that gives Claude (or any MCP client) **read-only** access to a Paystack account: transactions, totals, customers, balances and settlements. Built on the official MCP TypeScript SDK; extracted from [Akonta](../../README.md), whose agent needed the same answers.
 
-> Status: works from this repo today. npm publishing, Claude Desktop setup and worked examples come on day 19.
+The npm package is **`@zonyra-hubert/paystack-mcp`** (the unscoped `paystack-mcp` name belongs to an unrelated package); the command it installs is still `paystack-mcp`, and so is the name it reports to MCP clients.
 
 ## Run it
 
 ```bash
-pnpm --filter paystack-mcp build
+pnpm --filter @zonyra-hubert/paystack-mcp build
 PAYSTACK_SECRET_KEY=sk_test_… node packages/mcp/dist/cli.js
 ```
 
@@ -54,7 +54,7 @@ All tools only read. Each is annotated `readOnlyHint: true`, and the HTTP layer 
 
 ```ts
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { createPaystackMcpServer, createPaystackReadClient, loadConfig } from "paystack-mcp";
+import { createPaystackMcpServer, createPaystackReadClient, loadConfig } from "@zonyra-hubert/paystack-mcp";
 
 const config = loadConfig(process.env);
 const server = createPaystackMcpServer({ client: createPaystackReadClient(config), mode: config.mode });
@@ -64,8 +64,8 @@ await server.connect(new StdioServerTransport());
 ## Develop
 
 ```bash
-pnpm --filter paystack-mcp test        # unit tests, plus every tool through an in-memory MCP client
-pnpm --filter paystack-mcp typecheck
+pnpm --filter @zonyra-hubert/paystack-mcp test       # unit tests, plus every tool through an in-memory MCP client
+pnpm --filter @zonyra-hubert/paystack-mcp typecheck
 ```
 
 Tests never call Paystack: the client takes an injected `fetch`.
