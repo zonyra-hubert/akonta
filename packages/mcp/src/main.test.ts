@@ -56,4 +56,29 @@ describe.skipIf(!existsSync(cliPath))("built CLI", () => {
     expect(run.stdout).toBe("");
     expect(run.stderr).toContain("PAYSTACK_SECRET_KEY is required");
   });
+
+  const runCli = (...args: string[]) =>
+    spawnSync(process.execPath, [cliPath, ...args], { env: { PATH: process.env.PATH }, encoding: "utf8", timeout: 10_000 });
+
+  it("prints the version on stdout and exits 0, without needing a key", () => {
+    const run = runCli("--version");
+    expect(run.status).toBe(0);
+    expect(run.stdout).toBe(`${SERVER_VERSION}\n`);
+    expect(run.stderr).toBe("");
+  });
+
+  it("prints the usage on stdout for --help and exits 0", () => {
+    const run = runCli("--help");
+    expect(run.status).toBe(0);
+    expect(run.stdout).toContain("PAYSTACK_SECRET_KEY");
+    expect(run.stderr).toBe("");
+  });
+
+  it("exits 2 with the usage on stderr, and nothing on stdout, for an unknown flag", () => {
+    const run = runCli("--live");
+    expect(run.status).toBe(2);
+    expect(run.stdout).toBe("");
+    expect(run.stderr).toContain("Unknown option '--live'");
+    expect(run.stderr).toContain("Usage:");
+  });
 });
