@@ -4,18 +4,44 @@ A [Model Context Protocol](https://modelcontextprotocol.io) server that gives Cl
 
 The npm package is **`@zonyra-hubert/paystack-mcp`** (the unscoped `paystack-mcp` name belongs to an unrelated package); the command it installs is still `paystack-mcp`, and so is the name it reports to MCP clients.
 
-## Run it
+## Quick start
+
+You need Node.js 22 or newer and a Paystack **test** secret key: in the Paystack dashboard, switch to *Test Mode*, then *Settings → API Keys & Webhooks* and copy the key that starts with `sk_test_`.
 
 ```bash
-pnpm --filter @zonyra-hubert/paystack-mcp build
-PAYSTACK_SECRET_KEY=sk_test_… node packages/mcp/dist/cli.js
+npx -y @zonyra-hubert/paystack-mcp --version
 ```
 
-It speaks MCP over stdio, so an MCP client normally starts it for you. To try the tools by hand, open it in the MCP Inspector:
+The server speaks MCP over stdio, so an MCP client normally starts it for you (below). To try the tools by hand first, open it in the MCP Inspector:
 
 ```bash
-PAYSTACK_SECRET_KEY=sk_test_… npx @modelcontextprotocol/inspector node packages/mcp/dist/cli.js
+PAYSTACK_SECRET_KEY=sk_test_… npx @modelcontextprotocol/inspector npx -y @zonyra-hubert/paystack-mcp
 ```
+
+## Use it with Claude Desktop
+
+1. Open Claude Desktop's config file. From the app: *Settings → Developer → Edit Config*. Or directly:
+   - macOS: `~/Library/Application Support/Claude/claude_desktop_config.json`
+   - Windows: `%APPDATA%\Claude\claude_desktop_config.json`
+2. Add a `paystack` entry under `mcpServers` (merge it with any servers already there), with your test key in `env`. This is [examples/claude_desktop_config.json](./examples/claude_desktop_config.json):
+
+   ```json
+   {
+     "mcpServers": {
+       "paystack": {
+         "command": "npx",
+         "args": ["-y", "@zonyra-hubert/paystack-mcp"],
+         "env": {
+           "PAYSTACK_SECRET_KEY": "sk_test_replace_with_your_test_secret_key"
+         }
+       }
+     }
+   }
+   ```
+
+3. Quit Claude Desktop completely and open it again. The seven tools appear under the tools (search and tools) menu in a new chat, and Claude asks before using each one the first time.
+
+The key lives only in that file on your machine and in the server's environment: tools never return it and the server never logs it. To read live data instead, put an `sk_live_` key there and add `"PAYSTACK_ALLOW_LIVE": "true"` to `env`; do that only once you are happy with what the assistant does with test data.
 
 ## Configuration
 
@@ -63,7 +89,11 @@ await server.connect(new StdioServerTransport());
 
 ## Develop
 
+From a checkout of the Akonta repo:
+
 ```bash
+pnpm --filter @zonyra-hubert/paystack-mcp build
+PAYSTACK_SECRET_KEY=sk_test_… node packages/mcp/dist/cli.js
 pnpm --filter @zonyra-hubert/paystack-mcp test       # unit tests, plus every tool through an in-memory MCP client
 pnpm --filter @zonyra-hubert/paystack-mcp typecheck
 ```

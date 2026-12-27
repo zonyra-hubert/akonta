@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "paystack": {
+      "command": "npx",
+      "args": ["-y", "@zonyra-hubert/paystack-mcp"],
+      "env": {
+        "PAYSTACK_SECRET_KEY": "sk_test_replace_with_your_test_secret_key"
+      }
+    }
+  }
+}
