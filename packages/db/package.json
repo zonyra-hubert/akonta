@@ -16,6 +16,7 @@
     "generate": "prisma generate",
     "build": "prisma generate && tsc -p tsconfig.json",
     "typecheck": "prisma generate && tsc -p tsconfig.json --noEmit",
+    "lint": "eslint . --max-warnings 0",
     "format": "prisma format",
     "validate": "prisma validate",
     "migrate:dev": "prisma migrate dev",

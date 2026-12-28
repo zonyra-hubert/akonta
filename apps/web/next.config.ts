@@ -11,6 +11,8 @@ config({ path: path.resolve(process.cwd(), "../../.env"), quiet: true });
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // ESLint runs as its own task (`pnpm lint`, and in CI), so `next build` does not lint again.
+  eslint: { ignoreDuringBuilds: true },
 };
 
 export default nextConfig;

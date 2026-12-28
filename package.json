@@ -18,8 +18,12 @@
     "db:studio": "pnpm --filter @akonta/db studio"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.1",
     "turbo": "^2.5.0",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "typescript-eslint": "^8.78.0"
   },
   "engines": {
     "node": ">=22"
