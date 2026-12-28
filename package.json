@@ -12,6 +12,7 @@
     "evals": "turbo run build --filter=@akonta/eval-runner && cd evals && python3 -m akonta_evals",
     "evals:publish": "cd evals && python3 -m akonta_evals.publish",
     "evals:test": "python3 -m pytest evals",
+    "evals:lint": "cd evals && python3 -m ruff check .",
     "db:generate": "pnpm --filter @akonta/db generate",
     "db:migrate": "pnpm --filter @akonta/db migrate:dev",
     "db:deploy": "pnpm --filter @akonta/db migrate:deploy",

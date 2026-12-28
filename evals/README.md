@@ -8,6 +8,7 @@ pnpm evals --case revenue-today     # one case (repeatable); --category receivab
 pnpm evals --model claude-opus-4-1  # the same suite on another model
 pnpm evals:publish                  # put the last full run's results in the repo README
 pnpm evals:test                     # the suite's own tests: offline, no API key needed
+pnpm evals:lint                     # Ruff over the suite's Python
 ```
 
 Needs Python 3.11+ (`python3 -m pip install -r evals/requirements.txt`), Node 22+ and `ANTHROPIC_API_KEY` in the environment or the repo's `.env`. A full run is 54 questions, roughly 110 model calls.

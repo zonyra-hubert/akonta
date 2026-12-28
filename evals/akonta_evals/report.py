@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from .models import Answered, Case, Failed
@@ -74,7 +74,7 @@ def build_report(
     """Tallies verdicts in case order. Every case must have a verdict and a result."""
     ordered = tuple(verdicts[case.id] for case in cases)
     categories: dict[str, list[bool]] = {}
-    for case, verdict in zip(cases, ordered):
+    for case, verdict in zip(cases, ordered, strict=True):
         categories.setdefault(case.category, []).append(verdict.passed)
     answered = [result for result in results.values() if isinstance(result, Answered)]
     return Report(
@@ -85,7 +85,7 @@ def build_report(
         output_tokens=sum(result.usage.output_tokens for result in answered),
         duration_ms=sum(result.duration_ms for result in results.values()),
         model=model,
-        created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        created_at=datetime.now(UTC).isoformat(timespec="seconds"),
     )
 
 

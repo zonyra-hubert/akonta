@@ -5,7 +5,16 @@ from typing import Any
 import pytest
 
 from akonta_evals.cases import load_cases
-from akonta_evals.publish import DEFAULT_README, END, START, PublishError, check_complete, main, render_results, replace_results
+from akonta_evals.publish import (
+    DEFAULT_README,
+    END,
+    START,
+    PublishError,
+    check_complete,
+    main,
+    render_results,
+    replace_results,
+)
 
 SUITE_SIZE = len(load_cases())
 

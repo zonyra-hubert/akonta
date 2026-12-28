@@ -4,7 +4,7 @@ case or a change in the runner's output fails loudly instead of scoring wrongly.
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, Union
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, field_validator, model_validator
 from pydantic.alias_generators import to_camel
@@ -155,7 +155,7 @@ class Failed(_FromRunner):
     duration_ms: int
 
 
-RunResult = Annotated[Union[Answered, Failed], Field(discriminator="ok")]
+RunResult = Annotated[Answered | Failed, Field(discriminator="ok")]
 _RUN_RESULT: TypeAdapter[Answered | Failed] = TypeAdapter(RunResult)
 
 

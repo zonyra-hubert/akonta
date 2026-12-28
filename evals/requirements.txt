@@ -1,3 +1,4 @@
 # The eval suite's dependencies. Install with: python3 -m pip install -r evals/requirements.txt
 pydantic>=2.6
 pytest>=8
+ruff>=0.6
