@@ -1,0 +1,44 @@
+# Weekly dependency updates, each ecosystem's minor and patch bumps grouped into one pull
+# request so CI checks them together; majors arrive one at a time. Dependabot's pull requests
+# get no repository secrets, so the live evals skip on them; the offline checks still run.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Africa/Accra
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+      include: scope
+
+  - package-ecosystem: pip
+    directory: /evals
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Africa/Accra
+    groups:
+      pip-minor-and-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore
+      include: scope
+
+  - package-ecosystem: github-actions
+    # The workflows, and the shared setup action they use.
+    directories: [/, /.github/actions/setup]
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Africa/Accra
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
