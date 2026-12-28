@@ -30,3 +30,39 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
+
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Throwaway services, so the opt-in PostgreSQL and Redis tests run too. Every suite
+    # rebuilds the database's public schema from the migrations itself.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: akonta
+          POSTGRES_PASSWORD: akonta
+          POSTGRES_DB: akonta_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U akonta -d akonta_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://akonta:akonta@localhost:5432/akonta_test
+      TEST_REDIS_URL: redis://localhost:6379/15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+
+      - name: Build
+        run: pnpm build
+
+      - name: Test
+        run: pnpm test
