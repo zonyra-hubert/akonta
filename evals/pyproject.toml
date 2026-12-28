@@ -29,3 +29,7 @@ ignore = ["SIM905"]
 [tool.ruff.lint.per-file-ignores]
 # Test tables keep one case per line, even when the line runs long.
 "tests/**" = ["E501"]
+
+[tool.ruff.lint.isort]
+# Helpers that sit beside the tests and are imported by module name.
+known-local-folder = ["sample_run", "fake_runner"]

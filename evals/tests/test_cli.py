@@ -55,3 +55,21 @@ def test_exits_2_for_unknown_cases_or_unusable_case_files(cases_dir: Path, tmp_p
     (cases_dir / "core.json").write_text('{"description": "x", "cases": [{"id": "Bad Id"}]}')
     assert run(cases_dir, tmp_path) == 2
     assert "Cannot load the cases" in capsys.readouterr().err
+
+
+def test_limits_pass_a_run_that_meets_them(cases_dir: Path, tmp_path: Path, capsys) -> None:
+    # 1 of 2 cases passes; the echo runner never makes up an amount.
+    assert run(cases_dir, tmp_path, "--min-accuracy", "50%", "--max-hallucination-rate", "0") == 0
+    assert "did not pass" not in capsys.readouterr().err
+
+
+def test_limits_fail_a_run_that_misses_them_and_say_why(cases_dir: Path, tmp_path: Path, capsys) -> None:
+    assert run(cases_dir, tmp_path, "--min-accuracy", "0.9") == 1
+    assert "The run did not pass: accuracy 50.0% is below the minimum 90.0%" in capsys.readouterr().err
+
+
+def test_refuses_a_limit_outside_zero_to_one(cases_dir: Path, tmp_path: Path, capsys) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        run(cases_dir, tmp_path, "--max-hallucination-rate", "5")
+    assert exit_info.value.code == 2
+    assert "outside 0 to 1" in capsys.readouterr().err
