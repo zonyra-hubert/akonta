@@ -5,7 +5,8 @@ on:
   push:
     branches: [main]
 
-# A newer push to the same pull request or branch makes the older run pointless.
+# A newer push to the same pull request or branch makes the older run pointless, and
+# cancelling it stops an abandoned commit's live evals from spending tokens.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -123,3 +124,65 @@ jobs:
 
       - name: Test the suite
         run: python -m pytest evals
+
+  evals-live:
+    name: Evals (live agent)
+    # Asks the real agent every case: on pull requests from this repository only, since
+    # pull requests from forks are not given secrets. Skips itself without ANTHROPIC_API_KEY.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: [evals-offline]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      # Optional repository variables; blank means the agent's defaults.
+      ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+      # The bar a pull request must clear. A live model never scores the same twice, so CI asks
+      # for a minimum accuracy rather than every case, but allows no made-up amounts at all.
+      EVALS_MIN_ACCURACY: ${{ vars.EVALS_MIN_ACCURACY || '0.9' }}
+      EVALS_MAX_HALLUCINATION_RATE: ${{ vars.EVALS_MAX_HALLUCINATION_RATE || '0' }}
+    steps:
+      - name: Check for an API key
+        id: key
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Live evals skipped::Add an ANTHROPIC_API_KEY repository secret to score the agent on every pull request."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v5
+        if: steps.key.outputs.present == 'true'
+      - uses: ./.github/actions/setup
+        if: steps.key.outputs.present == 'true'
+      - uses: actions/setup-python@v6
+        if: steps.key.outputs.present == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: evals/requirements.txt
+      - name: Install the suite's dependencies
+        if: steps.key.outputs.present == 'true'
+        run: python -m pip install -r evals/requirements.txt
+
+      - name: Ask the agent every case
+        if: steps.key.outputs.present == 'true'
+        run: >-
+          pnpm evals
+          --min-accuracy "$EVALS_MIN_ACCURACY"
+          --max-hallucination-rate "$EVALS_MAX_HALLUCINATION_RATE"
+
+      - name: Summarise the run
+        if: always() && steps.key.outputs.present == 'true'
+        working-directory: evals
+        run: python -m akonta_evals.summary >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the full report
+        if: always() && steps.key.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: evals-report
+          path: evals/results/latest.json
+          if-no-files-found: ignore
+          retention-days: 30
