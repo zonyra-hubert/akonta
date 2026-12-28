@@ -16,6 +16,7 @@
     "db:generate": "pnpm --filter @akonta/db generate",
     "db:migrate": "pnpm --filter @akonta/db migrate:dev",
     "db:deploy": "pnpm --filter @akonta/db migrate:deploy",
+    "db:check": "pnpm --filter @akonta/db migrate:check",
     "db:studio": "pnpm --filter @akonta/db studio"
   },
   "devDependencies": {

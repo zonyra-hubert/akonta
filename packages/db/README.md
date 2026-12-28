@@ -67,6 +67,7 @@ Run from the repo root. `DATABASE_URL` is read from the root `.env`.
 | `pnpm db:generate` | Regenerate the Prisma client after editing `schema.prisma` |
 | `pnpm db:migrate` | Create and apply a migration in development (`prisma migrate dev`) |
 | `pnpm db:deploy` | Apply pending migrations in production or CI (`prisma migrate deploy`) |
+| `pnpm db:check` | Fail if the migrated database differs from `schema.prisma`, i.e. a schema change has no migration (CI runs this on a fresh database after `db:deploy`) |
 | `pnpm db:studio` | Browse the data in Prisma Studio |
 
 To add a `CHECK` constraint or other SQL Prisma cannot express, run `pnpm --filter @akonta/db exec prisma migrate dev --create-only --name <name>`, edit the generated `migration.sql`, then run `pnpm db:migrate`.

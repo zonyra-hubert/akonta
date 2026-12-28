@@ -66,3 +66,35 @@ jobs:
 
       - name: Test
         run: pnpm test
+
+  migrations:
+    name: Migrations match the schema
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: akonta
+          POSTGRES_PASSWORD: akonta
+          POSTGRES_DB: akonta
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U akonta -d akonta"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://akonta:akonta@localhost:5432/akonta?schema=public
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+
+      - name: Validate the schema
+        run: pnpm --filter @akonta/db validate
+
+      # Applying every migration with Prisma itself, as production does, proves they run in
+      # order on an empty database; the diff then fails if schema.prisma has changed without one.
+      - name: Apply the migrations
+        run: pnpm db:deploy
+
+      - name: Check for a schema change with no migration
+        run: pnpm db:check
