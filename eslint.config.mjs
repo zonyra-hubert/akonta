@@ -44,6 +44,8 @@ export default tseslint.config(
       ],
       // Type-only imports are erased at build time; marking them keeps ESM output honest.
       "@typescript-eslint/consistent-type-imports": ["error", { fixStyle: "inline-type-imports" }],
+      // `declare global { namespace Express { ... } }` is how Express types are augmented.
+      "@typescript-eslint/no-namespace": ["error", { allowDeclarations: true }],
       eqeqeq: ["error", "always", { null: "ignore" }],
       "no-console": "off",
     },

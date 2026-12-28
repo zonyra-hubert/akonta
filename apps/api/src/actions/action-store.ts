@@ -1,5 +1,5 @@
 import type { ActionKind, ActionProposal } from "@akonta/agent";
-import { AgentActionKind, AgentActionStatus, Prisma, type PrismaClient } from "@akonta/db";
+import { AgentActionKind, AgentActionStatus, type Prisma, type PrismaClient } from "@akonta/db";
 
 /** An agent action as stored. `params` and `result` are JSON, checked again by whoever reads them. */
 export interface StoredAction {

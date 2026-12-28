@@ -10,6 +10,7 @@
     "start": "node --env-file-if-exists=../../.env dist/index.js",
     "start:worker": "node --env-file-if-exists=../../.env dist/worker.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "test:watch": "vitest"
   },

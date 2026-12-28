@@ -9,7 +9,7 @@ import {
   EntrySide,
   PaymentStatus,
   PaystackEventStatus,
-  Prisma,
+  type Prisma,
   createPrismaClient,
   defaultAccountsFor,
   type PrismaClient,
