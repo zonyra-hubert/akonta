@@ -8,6 +8,8 @@
  * lint of the whole repo to a few seconds.
  */
 import js from "@eslint/js";
+import nextPlugin from "@next/eslint-plugin-next";
+import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 import tseslint from "typescript-eslint";
 
@@ -48,6 +50,20 @@ export default tseslint.config(
       "@typescript-eslint/no-namespace": ["error", { allowDeclarations: true }],
       eqeqeq: ["error", "always", { null: "ignore" }],
       "no-console": "off",
+    },
+  },
+  {
+    // The web app: the Rules of Hooks (and React Compiler's checks) plus Next.js's own rules,
+    // with the Core Web Vitals ones (images, fonts, links) as errors.
+    files: ["apps/web/**/*.{ts,tsx}"],
+    plugins: { "react-hooks": reactHooks, "@next/next": nextPlugin },
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
+    rules: {
+      ...reactHooks.configs.flat["recommended-latest"].rules,
+      ...nextPlugin.configs.recommended.rules,
+      ...nextPlugin.configs["core-web-vitals"].rules,
+      // A Pages Router rule: the app only uses the App Router, so there is no pages/ to check.
+      "@next/next/no-html-link-for-pages": "off",
     },
   },
   {

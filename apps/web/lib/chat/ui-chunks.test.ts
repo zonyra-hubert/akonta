@@ -108,6 +108,7 @@ describe("pipeChatEvents", () => {
   });
 
   it("lets unexpected failures through for the route to handle", async () => {
+    // eslint-disable-next-line require-yield -- the stream fails on its first read, before any event
     async function* failing(): AsyncGenerator<ChatStreamEvent> {
       throw new TypeError("network reset");
     }
