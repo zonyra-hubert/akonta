@@ -2,6 +2,8 @@
 
 **An open-source AI bookkeeper for small businesses in Ghana.**
 
+[![CI](https://github.com/zonyra-hubert/akonta/actions/workflows/ci.yml/badge.svg)](https://github.com/zonyra-hubert/akonta/actions/workflows/ci.yml)
+
 A trader connects Paystack and every payment lands in a double-entry ledger that always balances. The owner asks plain questions ("How much did I make this week?", "Who still owes me?") and an AI agent answers by calling tools over the ledger. It never guesses a number.
 
 > Status: in active development, built in public over 30 days. See [PROGRESS.md](./PROGRESS.md).
@@ -31,6 +33,7 @@ packages/
   mcp/        paystack-mcp: standalone MCP server with read-only Paystack tools
   tsconfig/   shared TypeScript configs
 evals/        Python eval suite: questions with known answers, scored pass/fail
+.github/      CI workflow, shared setup action, Dependabot
 ```
 
 ## Getting started
@@ -247,6 +250,7 @@ python3 -m pip install -r evals/requirements.txt
 pnpm evals                 # score the agent; --model <id> to compare models
 pnpm evals:publish         # write the last full run's results into the table below
 pnpm evals:test            # the suite's own tests, offline
+pnpm evals:lint            # Ruff over the suite
 ```
 
 **Accuracy** is the share of questions answered correctly. **Hallucination rate** is the share of answers the owner would have seen that state an amount found in no tool result of that run and not in the question; the suite checks this itself rather than trusting the agent's guardrail.
@@ -256,6 +260,28 @@ _Not measured yet: run `pnpm evals`, then `pnpm evals:publish` to fill in this t
 <!-- evals:results:end -->
 
 See [evals/](./evals/README.md) for the cases, the scoring rules and how to add a case.
+
+## Continuous integration
+
+Every pull request (and every push to `main`) runs [`.github/workflows/ci.yml`](./.github/workflows/ci.yml):
+
+| Job | Checks |
+| --- | --- |
+| Lint and typecheck | `pnpm lint` (ESLint: typescript-eslint everywhere, React Hooks and Next.js rules in the web app) and `pnpm typecheck` |
+| Build and test | `pnpm build`, then `pnpm test` with Postgres 16 and Redis 7 service containers, so the database, queue and webhook-to-ledger tests run instead of skipping |
+| Migrations match the schema | `prisma migrate deploy` on an empty database, then `pnpm db:check` fails if `schema.prisma` changed without a migration |
+| Eval suite (offline) | Ruff (`pnpm evals:lint`) and the suite's own tests (`pnpm evals:test`) |
+| Evals (live agent) | `pnpm evals` against Claude, passing at 90% accuracy and a 0% hallucination rate; the score and every failed case appear on the job's summary page, and the JSON report is kept as an artifact |
+
+Run the same checks locally before pushing:
+
+```bash
+pnpm lint && pnpm typecheck && pnpm build && pnpm test
+pnpm evals:lint && pnpm evals:test
+pnpm evals --min-accuracy 90% --max-hallucination-rate 0   # what CI asks of the live agent
+```
+
+The live evals only run on pull requests from this repository once an `ANTHROPIC_API_KEY` [repository secret](https://docs.github.com/en/actions/security-for-github-actions/security-guides/using-secrets-in-github-actions) is set; without one they skip with a notice, and forks never see it. A full run is roughly 110 model calls. Optional repository variables tune them: `ANTHROPIC_MODEL`, `EVALS_MIN_ACCURACY` (default `0.9`) and `EVALS_MAX_HALLUCINATION_RATE` (default `0`). Dependabot opens grouped weekly updates for npm, pip and the workflow's actions.
 
 ## Scope
 

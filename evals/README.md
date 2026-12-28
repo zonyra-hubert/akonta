@@ -6,6 +6,7 @@ Measures how often the finance agent answers correctly, and how often it makes u
 pnpm evals                          # build the runner, ask every case, print the score
 pnpm evals --case revenue-today     # one case (repeatable); --category receivables for a group
 pnpm evals --model claude-opus-4-1  # the same suite on another model
+pnpm evals --min-accuracy 90% --max-hallucination-rate 0  # pass on limits, as CI does
 pnpm evals:publish                  # put the last full run's results in the repo README
 pnpm evals:test                     # the suite's own tests: offline, no API key needed
 pnpm evals:lint                     # Ruff over the suite's Python
@@ -34,6 +35,8 @@ FAIL <case id> [<how the run ended>]
 ```
 
 The full report, every verdict included, is written to `evals/results/latest.json`, which git ignores. `pnpm evals:publish` turns it into the README's results table, and refuses a run that skipped cases.
+
+A run exits 0 when every case passes. Model answers vary from run to run, so CI instead gives limits: with `--min-accuracy` or `--max-hallucination-rate` (a share like `0.9` or a percentage like `90%`), the run passes when it meets them and says which it missed when it does not. `python3 -m akonta_evals.summary` (from `evals/`) prints the last report as Markdown, the tables `pnpm evals:publish` would write plus every failed case, which CI puts on the job's summary page.
 
 ## Accuracy and hallucination rate
 
