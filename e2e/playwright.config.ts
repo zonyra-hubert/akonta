@@ -30,7 +30,17 @@ export default defineConfig({
     screenshot: "only-on-failure",
     video: "retain-on-failure",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    // The smoke checks first: if the stack is not up, the journey is skipped rather than failing
+    // on its first click with a misleading error.
+    { name: "stack", testMatch: /stack\.spec\.ts$/, use: { ...devices["Desktop Chrome"] } },
+    {
+      name: "journey",
+      testMatch: /journey\.spec\.ts$/,
+      dependencies: ["stack"],
+      use: { ...devices["Desktop Chrome"] },
+    },
+  ],
   webServer: [
     {
       name: "api",
