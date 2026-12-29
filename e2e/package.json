@@ -13,8 +13,10 @@
     "e2e:report": "playwright show-report"
   },
   "devDependencies": {
+    "@akonta/agent": "workspace:*",
     "@akonta/paystack": "workspace:*",
     "@akonta/tsconfig": "workspace:*",
+    "@anthropic-ai/sdk": "^1.23.0",
     "@playwright/test": "1.63.0",
     "@types/node": "^22.10.0",
     "typescript": "^5.6.3",

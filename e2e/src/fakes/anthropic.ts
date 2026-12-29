@@ -4,7 +4,7 @@ import { HttpError, listen, readJson, sendJson, type RunningServer } from "./htt
 
 /**
  * A stand-in for the Anthropic Messages API (`POST /v1/messages`, non-streaming) that plays a
- * script instead of thinking. The API reaches it through ANTHROPIC_BASE_URL with the real SDK,
+ * script instead of thinking, so the end-to-end run needs no Anthropic key and costs nothing. The API reaches it through ANTHROPIC_BASE_URL with the real SDK,
  * so everything around the model is exercised for real: the agent loop, the tools reading the
  * ledger, the guardrail checking each figure, and the stream to the browser.
  *
@@ -43,8 +43,6 @@ export interface MessagesRequest {
 }
 
 export interface FakeAnthropicOptions {
-  /** The only `x-api-key` accepted; others get Anthropic's 401. */
-  readonly apiKey: string;
   readonly script: readonly ScriptedTurn[];
 }
 
@@ -54,14 +52,17 @@ export interface FakeAnthropic {
   requests(): readonly MessagesRequest[];
 }
 
-export function createFakeAnthropic({ apiKey, script }: FakeAnthropicOptions): FakeAnthropic {
+export function createFakeAnthropic({ script }: FakeAnthropicOptions): FakeAnthropic {
   const received: MessagesRequest[] = [];
 
   async function createMessage(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (req.headers["x-api-key"] !== apiKey) {
-      return anthropicError(res, 401, "authentication_error", "invalid x-api-key");
+    // Like the real API, a credential is required (an `x-api-key`, or a Bearer token, which the
+    // SDK sends instead when ANTHROPIC_AUTH_TOKEN is set); unlike it, any value will do, so no
+    // real key is ever needed. The value is never read or kept.
+    if (!req.headers["x-api-key"] && !/^Bearer \S+$/.test(req.headers.authorization ?? "")) {
+      return anthropicError(res, 401, "authentication_error", "x-api-key header is required");
     }
-    if (typeof req.headers["anthropic-version"] !== "string") {
+    if (!req.headers["anthropic-version"]) {
       return anthropicError(res, 400, "invalid_request_error", "anthropic-version header is required");
     }
     const body = await readJson(req);
