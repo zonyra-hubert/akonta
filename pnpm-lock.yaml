@@ -172,6 +172,9 @@ importers:
 
   e2e:
     devDependencies:
+      '@akonta/paystack':
+        specifier: workspace:*
+        version: link:../packages/paystack
       '@akonta/tsconfig':
         specifier: workspace:*
         version: link:../packages/tsconfig
