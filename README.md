@@ -33,6 +33,7 @@ packages/
   mcp/        paystack-mcp: standalone MCP server with read-only Paystack tools
   tsconfig/   shared TypeScript configs
 evals/        Python eval suite: questions with known answers, scored pass/fail
+e2e/          Playwright browser journey, with local Paystack and Claude stand-ins
 .github/      CI workflow, shared setup action, Dependabot
 ```
 
@@ -241,6 +242,22 @@ TEST_DATABASE_URL=postgresql://akonta:akonta@localhost:5432/akonta_test \
 TEST_REDIS_URL=redis://localhost:6379/15 pnpm test
 ```
 
+### End-to-end: the browser journey
+
+`pnpm e2e` drives Chromium through an owner's first day against the real stack: sign up and open the books, connect Paystack, pay a GHS 150.00 test checkout, watch the worker book it (the payment turns Paid and revenue reads GHS 150.00), then ask the agent "How much did I make today?" and get that figure back, with the tool card it came from. It builds the web app and API, starts them and the worker on ports 3100/4100 (beside the dev ones), and rebuilds a throwaway database from the migrations first.
+
+Paystack and Claude are local stand-ins (in [`e2e/src/fakes`](./e2e/src/fakes)), reached through `PAYSTACK_BASE_URL` and `ANTHROPIC_BASE_URL`, so no keys or network access are needed. The Paystack one speaks Paystack's wire format and signs its `charge.success` webhooks like Paystack; the Claude one plays a script that calls the real tools and words its answer from what they returned, so the agent loop, guardrail and stream are all exercised for real. Their own Vitest suites hold them to the API's Paystack client and the agent loop.
+
+It needs PostgreSQL and Redis. The database's schema is wiped on every run, so its name must contain `e2e` or `test`:
+
+```bash
+createdb akonta_e2e                                          # once
+pnpm --filter @akonta/e2e exec playwright install chromium   # once
+pnpm e2e                                                      # build, then run the journey
+E2E_DATABASE_URL=postgresql://u:p@host:5432/akonta_e2e E2E_REDIS_URL=redis://localhost:6379/14 pnpm e2e
+pnpm --filter @akonta/e2e e2e:report                          # open the last HTML report
+```
+
 ## Evals
 
 How often does the agent get it right, and how often does it make something up? `pnpm evals` asks the real agent (same prompt, tools, loop and guardrail as `/v1/chat`) 54 questions about a seeded caterer's books and scores every answer pass or fail: right amounts and counts, the right invoices, nothing from another business, no figures it worked out itself, and polite refusals for what it cannot do. 16 of them are trick questions: false premises, invoices and payments that do not exist, another business's figures, a prompt injection, and sums, averages and percentages it must not work out. Needs Python 3.11+ and `ANTHROPIC_API_KEY`.
@@ -269,6 +286,7 @@ Every pull request (and every push to `main`) runs [`.github/workflows/ci.yml`](
 | --- | --- |
 | Lint and typecheck | `pnpm lint` (ESLint: typescript-eslint everywhere, React Hooks and Next.js rules in the web app) and `pnpm typecheck` |
 | Build and test | `pnpm build`, then `pnpm test` with Postgres 16 and Redis 7 service containers, so the database, queue and webhook-to-ledger tests run instead of skipping |
+| Browser journey (Playwright) | `pnpm e2e` with Postgres 16 and Redis 7 service containers; needs no secrets, and keeps the report, traces and screenshots when it fails |
 | Migrations match the schema | `prisma migrate deploy` on an empty database, then `pnpm db:check` fails if `schema.prisma` changed without a migration |
 | Eval suite (offline) | Ruff (`pnpm evals:lint`) and the suite's own tests (`pnpm evals:test`) |
 | Evals (live agent) | `pnpm evals` against Claude, passing at 90% accuracy and a 0% hallucination rate; the score and every failed case appear on the job's summary page, and the JSON report is kept as an artifact |
@@ -277,6 +295,7 @@ Run the same checks locally before pushing:
 
 ```bash
 pnpm lint && pnpm typecheck && pnpm build && pnpm test
+pnpm e2e
 pnpm evals:lint && pnpm evals:test
 pnpm evals --min-accuracy 90% --max-hallucination-rate 0   # what CI asks of the live agent
 ```
