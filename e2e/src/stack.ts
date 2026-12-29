@@ -47,6 +47,15 @@ const PAYSTACK_KEY_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 const ANTHROPIC_API_KEY = "sk-ant-e2e-placeholder";
 
 /**
+ * The worker's environment: the stack's, with reconciliation off. It would call the Paystack
+ * stand-in for settlements on a schedule, which the journey does not cover; the blank key turns
+ * it off even when a developer's .env sets one.
+ */
+export function workerEnv(): Record<string, string> {
+  return { ...stackEnv(), PAYSTACK_KEY_ENCRYPTION_KEY: "" };
+}
+
+/**
  * Environment for the API, worker and web app. Every variable they read is set, so nothing from
  * a developer's root .env (a tunnel URL, a real Anthropic key) leaks into the run: Node's
  * --env-file and dotenv never override a variable that is already set.
@@ -69,7 +78,6 @@ export function stackEnv(): Record<string, string> {
     ANTHROPIC_MODEL: "claude-e2e-scripted",
     AGENT_MAX_STEPS: "6",
     AGENT_TIMEOUT_MS: "20000",
-    // Worker: posting only. Reconciliation stays off (no encryption key is passed to it).
     WORKER_CONCURRENCY: "2",
     // Web
     AUTH_URL: WEB_URL,

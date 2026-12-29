@@ -9,6 +9,7 @@
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "e2e": "turbo run build --filter=@akonta/web --filter=@akonta/api && pnpm --filter @akonta/e2e e2e",
     "evals": "turbo run build --filter=@akonta/eval-runner && cd evals && python3 -m akonta_evals",
     "evals:publish": "cd evals && python3 -m akonta_evals.publish",
     "evals:test": "python3 -m pytest evals",
