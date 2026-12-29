@@ -64,6 +64,11 @@ const envSchema = z.object({
   ANTHROPIC_API_KEY: blankAsUnset(
     z.string().startsWith("sk-ant-", "ANTHROPIC_API_KEY must start with sk-ant-").optional(),
   ),
+  /**
+   * Where the Anthropic API lives. Only ever changed to point at a local stub (the end-to-end
+   * tests); defaults to https://api.anthropic.com.
+   */
+  ANTHROPIC_BASE_URL: serviceOrigin("ANTHROPIC_BASE_URL"),
   ANTHROPIC_MODEL: blankAsUnset(
     z
       .string()
@@ -109,8 +114,13 @@ export interface ApiConfig {
   readonly chat: ChatConfig | null;
 }
 
+/** The Anthropic API's public origin. */
+export const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
+
 export interface ChatConfig {
   readonly anthropicApiKey: string;
+  /** The Anthropic API origin, without a trailing slash; a local stub only in end-to-end tests. */
+  readonly anthropicBaseUrl: string;
   readonly model: string;
   readonly maxSteps: number;
   readonly timeoutMs: number;
@@ -132,6 +142,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     PAYSTACK_BASE_URL: paystackBaseUrl,
     REDIS_URL,
     ANTHROPIC_API_KEY,
+    ANTHROPIC_BASE_URL: anthropicBaseUrl,
     ANTHROPIC_MODEL,
     AGENT_MAX_STEPS,
     AGENT_TIMEOUT_MS,
@@ -148,7 +159,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     paystackBaseUrl: paystackBaseUrl ?? PAYSTACK_BASE_URL,
     redisUrl: REDIS_URL,
     chat: ANTHROPIC_API_KEY
-      ? { anthropicApiKey: ANTHROPIC_API_KEY, model: ANTHROPIC_MODEL, maxSteps: AGENT_MAX_STEPS, timeoutMs: AGENT_TIMEOUT_MS }
+      ? {
+          anthropicApiKey: ANTHROPIC_API_KEY,
+          anthropicBaseUrl: anthropicBaseUrl ?? ANTHROPIC_BASE_URL,
+          model: ANTHROPIC_MODEL,
+          maxSteps: AGENT_MAX_STEPS,
+          timeoutMs: AGENT_TIMEOUT_MS,
+        }
       : null,
   };
 }

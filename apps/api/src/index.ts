@@ -68,7 +68,8 @@ const reconciliationQueue = createReconciliationQueue({ connection: redisConnect
 function createChat(chat: ChatConfig | null, prisma: PrismaClient, proposals: ActionProposals): AnswerQuestion | null {
   if (!chat) return null;
   // One SDK retry for a blip; the agent's own deadlines bound the total wait.
-  const anthropic = new Anthropic({ apiKey: chat.anthropicApiKey, maxRetries: 1 });
+  // The origin is always passed, so the SDK never falls back to an unvalidated ANTHROPIC_BASE_URL.
+  const anthropic = new Anthropic({ apiKey: chat.anthropicApiKey, baseURL: chat.anthropicBaseUrl, maxRetries: 1 });
   return createAnswerQuestion({
     model: createAnthropicModel({ messages: anthropic.messages, model: chat.model }),
     data: new PrismaAgentDataSource(prisma),

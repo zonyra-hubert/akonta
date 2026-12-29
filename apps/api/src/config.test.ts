@@ -85,10 +85,22 @@ describe("loadConfig", () => {
   it("turns chat on with an Anthropic key and default limits", () => {
     expect(loadConfig({ ...base, ANTHROPIC_API_KEY: "sk-ant-test-key" }).chat).toEqual({
       anthropicApiKey: "sk-ant-test-key",
+      anthropicBaseUrl: "https://api.anthropic.com",
       model: "claude-sonnet-4-5",
       maxSteps: 6,
       timeoutMs: 45_000,
     });
+  });
+
+  it("lets ANTHROPIC_BASE_URL point the agent at a local stub, never at plain http elsewhere", () => {
+    const env = { ...base, ANTHROPIC_API_KEY: "sk-ant-test-key" };
+    expect(loadConfig({ ...env, ANTHROPIC_BASE_URL: "http://localhost:4020/" }).chat?.anthropicBaseUrl).toBe(
+      "http://localhost:4020",
+    );
+    expect(loadConfig({ ...env, ANTHROPIC_BASE_URL: "" }).chat?.anthropicBaseUrl).toBe("https://api.anthropic.com");
+    expect(() => loadConfig({ ...env, ANTHROPIC_BASE_URL: "http://anthropic.example.com" })).toThrow(
+      /ANTHROPIC_BASE_URL must use https unless it points at localhost/,
+    );
   });
 
   it("reads the chat model and limits, treating blanks as unset", () => {
