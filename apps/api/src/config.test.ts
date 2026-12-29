@@ -19,6 +19,28 @@ describe("loadConfig", () => {
     expect(config.invoiceCallbackUrl).toBe("http://localhost:3000/payment-complete");
     expect(config.publicUrl).toBe("http://localhost:4000");
     expect(config.redisUrl).toBe("redis://localhost:6379");
+    expect(config.paystackBaseUrl).toBe("https://api.paystack.co");
+  });
+
+  it("lets PAYSTACK_BASE_URL point at another https origin or a local stub", () => {
+    expect(loadConfig({ ...base, PAYSTACK_BASE_URL: "https://paystack.proxy.internal/" }).paystackBaseUrl).toBe(
+      "https://paystack.proxy.internal",
+    );
+    expect(loadConfig({ ...base, PAYSTACK_BASE_URL: "http://localhost:4010" }).paystackBaseUrl).toBe(
+      "http://localhost:4010",
+    );
+    expect(loadConfig({ ...base, PAYSTACK_BASE_URL: "http://127.0.0.1:4010" }).paystackBaseUrl).toBe(
+      "http://127.0.0.1:4010",
+    );
+    expect(loadConfig({ ...base, PAYSTACK_BASE_URL: "" }).paystackBaseUrl).toBe("https://api.paystack.co");
+  });
+
+  it("refuses a PAYSTACK_BASE_URL that would send secret keys in clear text", () => {
+    expect(() => loadConfig({ ...base, PAYSTACK_BASE_URL: "http://paystack.example.com" })).toThrow(
+      /PAYSTACK_BASE_URL must use https unless it points at localhost/,
+    );
+    expect(() => loadConfig({ ...base, PAYSTACK_BASE_URL: "ftp://localhost" })).toThrow(/PAYSTACK_BASE_URL/);
+    expect(() => loadConfig({ ...base, PAYSTACK_BASE_URL: "not a url" })).toThrow(/PAYSTACK_BASE_URL/);
   });
 
   it("accepts redis:// and rediss:// URLs for REDIS_URL and nothing else", () => {
@@ -138,6 +160,7 @@ describe("loadWorkerConfig", () => {
     });
     expect(config.reconciliation).toEqual({
       paystackKeyEncryptionKey: Buffer.from(base.PAYSTACK_KEY_ENCRYPTION_KEY, "base64"),
+      paystackBaseUrl: "https://api.paystack.co",
       cron: "0 6 * * *",
       periodDays: 14,
     });
@@ -152,6 +175,16 @@ describe("loadWorkerConfig", () => {
     });
     expect(config.reconciliation).toMatchObject({ cron: "30 5 * * 1-5", periodDays: 30 });
     expect(loadWorkerConfig({ DATABASE_URL: "postgresql://x", PAYSTACK_KEY_ENCRYPTION_KEY: "" }).reconciliation).toBeNull();
+  });
+
+  it("reconciles against PAYSTACK_BASE_URL when it is set, with the API's rules", () => {
+    const env = { DATABASE_URL: "postgresql://x", PAYSTACK_KEY_ENCRYPTION_KEY: base.PAYSTACK_KEY_ENCRYPTION_KEY };
+    expect(loadWorkerConfig({ ...env, PAYSTACK_BASE_URL: "http://localhost:4010/" }).reconciliation).toMatchObject({
+      paystackBaseUrl: "http://localhost:4010",
+    });
+    expect(() => loadWorkerConfig({ ...env, PAYSTACK_BASE_URL: "http://paystack.example.com" })).toThrow(
+      /PAYSTACK_BASE_URL/,
+    );
   });
 
   it("rejects a malformed key, cron pattern or period", () => {

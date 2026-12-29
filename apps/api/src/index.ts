@@ -1,5 +1,6 @@
 import { ALL_TOOLS, PrismaAgentDataSource, createAnthropicModel, createToolbox, type ActionProposals } from "@akonta/agent";
 import { disconnectPrisma, getPrisma, type PrismaClient } from "@akonta/db";
+import { createPaystackClient } from "@akonta/paystack";
 import Anthropic from "@anthropic-ai/sdk";
 import { createActionProposals } from "./actions/action-proposals.js";
 import { PrismaActionStore } from "./actions/action-store.js";
@@ -31,6 +32,7 @@ const db = getPrisma();
 const paystack = createPaystackConnections({
   store: new PrismaConnectionStore(db),
   encryptionKey: config.paystackKeyEncryptionKey,
+  createClient: (secretKey) => createPaystackClient({ secretKey, baseUrl: config.paystackBaseUrl }),
 });
 const startCheckout = createStartCheckout({ connections: paystack });
 const invoices = new PrismaInvoiceStore(db);

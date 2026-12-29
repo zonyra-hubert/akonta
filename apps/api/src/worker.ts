@@ -7,6 +7,7 @@
  */
 import { disconnectPrisma, getPrisma } from "@akonta/db";
 import { PrismaLedgerRepository, createLedgerService } from "@akonta/ledger";
+import { createPaystackClient } from "@akonta/paystack";
 import { loadWorkerConfig, type ReconciliationConfig } from "./config.js";
 import { createPaystackConnections } from "./paystack/connection-service.js";
 import { PrismaConnectionStore } from "./paystack/connection-store.js";
@@ -49,6 +50,7 @@ function startReconciliation(settings: ReconciliationConfig | null) {
   const connections = createPaystackConnections({
     store: new PrismaConnectionStore(db),
     encryptionKey: settings.paystackKeyEncryptionKey,
+    createClient: (secretKey) => createPaystackClient({ secretKey, baseUrl: settings.paystackBaseUrl }),
   });
   const reconciliationQueue = createReconciliationQueue({ connection });
   const reconciliationWorker = startReconciliationWorker({

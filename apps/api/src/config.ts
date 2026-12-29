@@ -1,6 +1,30 @@
+import { PAYSTACK_BASE_URL } from "@akonta/paystack";
 import { deriveServiceTokenKey } from "@akonta/service-auth";
 import { z } from "zod";
 import { parseEncryptionKey } from "./crypto/secret-box.js";
+
+/** Hosts that never leave the machine, so plain http to them cannot leak a secret in transit. */
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * An optional override for a third-party API origin that our secrets are sent to. https only,
+ * except for a stub on this machine (the end-to-end tests run fakes on localhost); anything else
+ * would put a secret key on the wire in clear text.
+ */
+function serviceOrigin(name: string) {
+  return blankAsUnset(
+    z
+      .url({ protocol: /^https?$/, error: `${name} must be an http(s) URL` })
+      .refine((value) => {
+        // z.url() has already reported a value that does not parse; this check is for real URLs.
+        if (!URL.canParse(value)) return true;
+        const url = new URL(value);
+        return url.protocol === "https:" || LOOPBACK_HOSTS.has(url.hostname);
+      }, `${name} must use https unless it points at localhost`)
+      .transform((value) => value.replace(/\/+$/, ""))
+      .optional(),
+  );
+}
 
 /**
  * Environment variables the API needs, validated once at startup so a missing secret fails
@@ -27,6 +51,11 @@ const envSchema = z.object({
   PAYSTACK_CALLBACK_URL: z.url({ protocol: /^https?$/ }).optional(),
   /** The API's public origin, used to build the webhook URL merchants give Paystack. */
   API_PUBLIC_URL: z.url({ protocol: /^https?$/ }).optional(),
+  /**
+   * Where Paystack's API lives. Only ever changed to point at a local stub (the end-to-end
+   * tests); defaults to https://api.paystack.co.
+   */
+  PAYSTACK_BASE_URL: serviceOrigin("PAYSTACK_BASE_URL"),
   /** Redis for the job queue that posts webhook events to the ledger. */
   REDIS_URL: z.url({ protocol: /^rediss?$/, error: "REDIS_URL must be a redis:// or rediss:// URL" }).default(
     "redis://localhost:6379",
@@ -72,6 +101,8 @@ export interface ApiConfig {
    * to reach it, so in development it is usually a tunnel (ngrok, cloudflared).
    */
   readonly publicUrl: string;
+  /** Paystack's API origin, without a trailing slash; a local stub only in end-to-end tests. */
+  readonly paystackBaseUrl: string;
   /** Where the Paystack event queue lives. */
   readonly redisUrl: string;
   /** The finance agent behind /v1/chat; null when ANTHROPIC_API_KEY is not set. */
@@ -98,6 +129,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     PAYSTACK_KEY_ENCRYPTION_KEY,
     PAYSTACK_CALLBACK_URL,
     API_PUBLIC_URL,
+    PAYSTACK_BASE_URL: paystackBaseUrl,
     REDIS_URL,
     ANTHROPIC_API_KEY,
     ANTHROPIC_MODEL,
@@ -113,6 +145,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     paystackCallbackUrl: PAYSTACK_CALLBACK_URL ?? `${webOrigin}/dashboard`,
     invoiceCallbackUrl: `${webOrigin}/payment-complete`,
     publicUrl: (API_PUBLIC_URL ?? `http://localhost:${PORT}`).replace(/\/+$/, ""),
+    paystackBaseUrl: paystackBaseUrl ?? PAYSTACK_BASE_URL,
     redisUrl: REDIS_URL,
     chat: ANTHROPIC_API_KEY
       ? { anthropicApiKey: ANTHROPIC_API_KEY, model: ANTHROPIC_MODEL, maxSteps: AGENT_MAX_STEPS, timeoutMs: AGENT_TIMEOUT_MS }
@@ -130,6 +163,8 @@ const workerEnvSchema = z.object({
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
   /** Unseals Paystack keys for reconciliation. Optional: without it, reconciliation is off. */
   PAYSTACK_KEY_ENCRYPTION_KEY: blankAsUnset(envSchema.shape.PAYSTACK_KEY_ENCRYPTION_KEY.optional()),
+  /** Where reconciliation calls Paystack; see the API's PAYSTACK_BASE_URL. */
+  PAYSTACK_BASE_URL: envSchema.shape.PAYSTACK_BASE_URL,
   /** When the daily reconciliation runs, in Africa/Accra time. */
   RECONCILIATION_CRON: blankAsUnset(
     z.string().regex(CRON_PATTERN, "RECONCILIATION_CRON must have five cron fields, e.g. \"0 6 * * *\"").default("0 6 * * *"),
@@ -147,6 +182,8 @@ export interface WorkerConfig {
 
 export interface ReconciliationConfig {
   readonly paystackKeyEncryptionKey: Buffer;
+  /** Paystack's API origin, without a trailing slash. */
+  readonly paystackBaseUrl: string;
   /** Cron pattern, evaluated in Africa/Accra. */
   readonly cron: string;
   readonly periodDays: number;
@@ -164,14 +201,21 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
   if (!parsed.success) {
     throw new Error(`Invalid worker environment:\n${z.prettifyError(parsed.error)}`);
   }
-  const { REDIS_URL, WORKER_CONCURRENCY, PAYSTACK_KEY_ENCRYPTION_KEY, RECONCILIATION_CRON, RECONCILIATION_DAYS } =
-    parsed.data;
+  const {
+    REDIS_URL,
+    WORKER_CONCURRENCY,
+    PAYSTACK_KEY_ENCRYPTION_KEY,
+    PAYSTACK_BASE_URL: paystackBaseUrl,
+    RECONCILIATION_CRON,
+    RECONCILIATION_DAYS,
+  } = parsed.data;
   return {
     redisUrl: REDIS_URL,
     concurrency: WORKER_CONCURRENCY,
     reconciliation: PAYSTACK_KEY_ENCRYPTION_KEY
       ? {
           paystackKeyEncryptionKey: PAYSTACK_KEY_ENCRYPTION_KEY,
+          paystackBaseUrl: paystackBaseUrl ?? PAYSTACK_BASE_URL,
           cron: RECONCILIATION_CRON.trim().replace(/\s+/g, " "),
           periodDays: RECONCILIATION_DAYS,
         }
