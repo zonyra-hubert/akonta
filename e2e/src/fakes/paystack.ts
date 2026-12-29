@@ -1,6 +1,6 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { HttpError, listen, readJson, sendJson, type RunningServer } from "./http.js";
+import { HttpError, escapeHtml, listen, readJson, redirect, sendHtml, sendJson, type RunningServer } from "./http.js";
 
 /**
  * A stand-in for Paystack's API, just big enough for Akonta's journey: checking a secret key,
@@ -53,11 +53,53 @@ export interface FakePaystack {
 
 const REFERENCE_PATTERN = /^[A-Za-z0-9.=-]{1,100}$/;
 
+/** Paystack's local-card fee in Ghana: 1.95% of the amount, in basis points. */
+const FEE_BASIS_POINTS = 195;
+
+/** Paystack's fee on a charge, in pesewas, rounded to the nearest pesewa. */
+export function paystackFee(amountPesewas: number): number {
+  return Math.round((amountPesewas * FEE_BASIS_POINTS) / 10_000);
+}
+
+/** The `x-paystack-signature` Paystack puts on a webhook: hex HMAC-SHA512 of the body. */
+export function signWebhook(body: string, secretKey: string): string {
+  return createHmac("sha512", secretKey).update(body).digest("hex");
+}
+
+/** The `charge.success` event Paystack sends once a transaction is paid. */
+export function chargeSuccessEvent(transaction: FakeTransaction): Record<string, unknown> {
+  if (transaction.paidAt === null || transaction.id === null) {
+    throw new Error(`Transaction ${transaction.reference} has not been paid`);
+  }
+  return {
+    event: "charge.success",
+    data: {
+      id: transaction.id,
+      domain: "test",
+      status: "success",
+      reference: transaction.reference,
+      amount: transaction.amountPesewas,
+      message: null,
+      gateway_response: "Successful",
+      paid_at: transaction.paidAt.toISOString(),
+      created_at: transaction.createdAt.toISOString(),
+      channel: "card",
+      currency: transaction.currency,
+      fees: paystackFee(transaction.amountPesewas),
+      // Paystack echoes the metadata it was given, or "" when there was none.
+      metadata: transaction.metadata ?? "",
+      customer: { email: transaction.email },
+    },
+  };
+}
+
 export function createFakePaystack({ secretKeys }: FakePaystackOptions): FakePaystack {
   const integrations = new Map<string, Integration>(
     secretKeys.map((secretKey) => [secretKey, { secretKey, webhookUrl: null }]),
   );
   const byReference = new Map<string, FakeTransaction>();
+  const byAccessCode = new Map<string, FakeTransaction>();
+  let nextTransactionId = 5_000_000_001;
 
   /** The integration a request authenticates as. @throws HttpError 401 like Paystack. */
   function authenticate(req: IncomingMessage): Integration {
@@ -89,6 +131,7 @@ export function createFakePaystack({ secretKeys }: FakePaystackOptions): FakePay
       id: null,
     };
     byReference.set(transaction.reference, transaction);
+    byAccessCode.set(transaction.accessCode, transaction);
     sendJson(res, 200, {
       status: true,
       message: "Authorization URL created",
@@ -98,6 +141,47 @@ export function createFakePaystack({ secretKeys }: FakePaystackOptions): FakePay
         reference: transaction.reference,
       },
     });
+  }
+
+  function checkoutTransaction(accessCode: string): FakeTransaction {
+    const transaction = byAccessCode.get(accessCode);
+    if (!transaction) throw new HttpError(404, "This checkout link is not valid");
+    return transaction;
+  }
+
+  /** The hosted checkout page: what the payer sees, with one button that pays. */
+  function showCheckout(res: ServerResponse, transaction: FakeTransaction): void {
+    sendHtml(res, 200, checkoutPage(transaction));
+  }
+
+  /**
+   * The payer pays: the transaction succeeds, Paystack posts a signed `charge.success` to the
+   * merchant's webhook URL and then sends the payer back to the callback URL. Paying twice only
+   * repeats the redirect, as Paystack never charges a reference twice.
+   *
+   * The webhook is delivered before the redirect, so a test that lands on the callback page
+   * knows Akonta has already been told. A delivery Akonta refuses is shown as an error page
+   * instead: the test should fail there, with the reason, rather than wait for a payment that
+   * will never be booked.
+   */
+  async function pay(res: ServerResponse, transaction: FakeTransaction): Promise<void> {
+    if (transaction.paidAt === null) {
+      const integration = integrations.get(transaction.secretKey)!;
+      if (integration.webhookUrl === null) {
+        return sendHtml(res, 409, messagePage("Payment failed", "No webhook URL is set for this Paystack account."));
+      }
+      transaction.paidAt = new Date();
+      transaction.id = nextTransactionId++;
+      const delivery = await deliverWebhook(integration.webhookUrl, chargeSuccessEvent(transaction), transaction.secretKey);
+      if (!delivery.ok) {
+        return sendHtml(res, 502, messagePage("Payment failed", `The webhook was refused: ${delivery.detail}`));
+      }
+    }
+    if (transaction.callbackUrl === null) return sendHtml(res, 200, messagePage("Paid", "Payment successful."));
+    const callback = new URL(transaction.callbackUrl);
+    callback.searchParams.set("trxref", transaction.reference);
+    callback.searchParams.set("reference", transaction.reference);
+    redirect(res, callback.toString());
   }
 
   /** Stands in for the merchant pasting a webhook URL into Paystack's dashboard. */
@@ -136,12 +220,76 @@ export function createFakePaystack({ secretKeys }: FakePaystackOptions): FakePay
         });
       case "POST /transaction/initialize":
         return initialize(req, res, origin);
+      case `GET /checkout/${checkoutCode(url)}`:
+        return showCheckout(res, checkoutTransaction(checkoutCode(url)));
+      case `POST /checkout/${checkoutCode(url)}/pay`:
+        return pay(res, checkoutTransaction(checkoutCode(url)));
       case `PUT ${CONTROL_PREFIX}/webhook-url`:
         return setWebhookUrl(req, res);
       default:
         throw new HttpError(404, `The fake Paystack does not serve ${route}`);
     }
   }
+}
+
+/** The access code in a `/checkout/<code>[/pay]` path, or "" for any other path. */
+function checkoutCode(url: URL): string {
+  return /^\/checkout\/([a-f0-9]+)(?:\/pay)?$/.exec(url.pathname)?.[1] ?? "";
+}
+
+type Delivery = { readonly ok: true } | { readonly ok: false; readonly detail: string };
+
+/** Posts one signed event the way Paystack does: the exact bytes that were signed. */
+async function deliverWebhook(url: string, event: Record<string, unknown>, secretKey: string): Promise<Delivery> {
+  const body = JSON.stringify(event);
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-paystack-signature": signWebhook(body, secretKey) },
+      body,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (response.ok) return { ok: true };
+    return { ok: false, detail: `${response.status} ${await response.text()}` };
+  } catch (error) {
+    return { ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** "GHS 150.00" from pesewas: integer arithmetic, so no float ever touches the amount. */
+function formatAmount(currency: string, pesewas: number): string {
+  const cedis = Math.trunc(pesewas / 100).toLocaleString("en-GH");
+  return `${currency} ${cedis}.${String(pesewas % 100).padStart(2, "0")}`;
+}
+
+function checkoutPage(transaction: FakeTransaction): string {
+  const amount = escapeHtml(formatAmount(transaction.currency, transaction.amountPesewas));
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Paystack Checkout (test)</title></head>
+<body>
+  <main>
+    <h1>Paystack Checkout</h1>
+    <p>Test mode: no money moves.</p>
+    <dl>
+      <dt>Amount</dt><dd data-testid="checkout-amount">${amount}</dd>
+      <dt>Email</dt><dd>${escapeHtml(transaction.email)}</dd>
+      <dt>Reference</dt><dd>${escapeHtml(transaction.reference)}</dd>
+    </dl>
+    <form method="post" action="/checkout/${transaction.accessCode}/pay">
+      <button type="submit">Pay ${amount}</button>
+    </form>
+  </main>
+</body>
+</html>`;
+}
+
+function messagePage(title: string, message: string): string {
+  return `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head>
+<body><main><h1>${escapeHtml(title)}</h1><p role="alert">${escapeHtml(message)}</p></main></body>
+</html>`;
 }
 
 interface InitializeBody {
