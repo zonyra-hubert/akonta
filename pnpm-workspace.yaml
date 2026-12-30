@@ -2,6 +2,7 @@ packages:
   - "apps/*"
   - "packages/*"
   - "e2e"
+  - "docker"
 
 onlyBuiltDependencies:
   - "@prisma/client"
