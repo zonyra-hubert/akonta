@@ -69,3 +69,24 @@ EXPOSE 4000
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=5 \
     CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 4000) + '/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 CMD ["node", "dist/index.js"]
+
+# ---------------------------------------------------------------------------------------
+# migrate-bundle: @akonta/db with its dev dependencies, since applying migrations takes the
+# Prisma CLI (and the dotenv its config loads).
+FROM build AS migrate-bundle
+RUN --mount=type=cache,id=akonta-pnpm-store,target=/pnpm/store \
+    pnpm --filter @akonta/db deploy --legacy /out/db
+
+# ---------------------------------------------------------------------------------------
+# migrate: applies every pending migration to DATABASE_URL with `prisma migrate deploy`,
+# then exits. Safe to run on every start: applied migrations are skipped, and Prisma takes
+# an advisory lock so two copies never migrate at once.
+FROM base AS migrate
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssl ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=migrate-bundle --chown=node:node /out/db /app
+USER node
+# Fetch the schema engine now, so the container needs no network to start.
+RUN node_modules/.bin/prisma --version
+CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
