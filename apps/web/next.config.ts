@@ -9,8 +9,22 @@ import type { NextConfig } from "next";
 // apps/web as the working directory.
 config({ path: path.resolve(process.cwd(), "../../.env"), quiet: true });
 
+/**
+ * `NEXT_OUTPUT=standalone` (set by the Docker image build) makes `next build` also write a
+ * self-contained server to .next/standalone: server.js plus only the node_modules it traces,
+ * so the image needs neither pnpm nor the workspace. Everywhere else the build stays as it was,
+ * since `next start` does not serve standalone output.
+ */
+const standalone = process.env.NEXT_OUTPUT === "standalone";
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  ...(standalone && {
+    output: "standalone",
+    // Trace from the repo root so workspace packages (@akonta/db, its generated Prisma
+    // client, @akonta/ledger…) are copied into the standalone output too.
+    outputFileTracingRoot: path.resolve(process.cwd(), "../.."),
+  }),
   // ESLint runs as its own task (`pnpm lint`, and in CI), so `next build` does not lint again.
   eslint: { ignoreDuringBuilds: true },
 };
