@@ -90,3 +90,18 @@ USER node
 # Fetch the schema engine now, so the container needs no network to start.
 RUN node_modules/.bin/prisma --version
 CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
+
+# ---------------------------------------------------------------------------------------
+# web: the dashboard as Next.js's standalone server (see apps/web/next.config.ts). It holds
+# server.js and only the node_modules the app was traced to use; the static assets are not
+# traced, so they are copied beside it.
+FROM base AS web
+ENV HOSTNAME=0.0.0.0 \
+    PORT=3000
+COPY --from=build --chown=node:node /app/apps/web/.next/standalone ./
+COPY --from=build --chown=node:node /app/apps/web/.next/static ./apps/web/.next/static
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=5 \
+    CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/sign-in').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+CMD ["node", "apps/web/server.js"]
