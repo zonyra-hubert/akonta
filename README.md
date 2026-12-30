@@ -34,27 +34,47 @@ packages/
   tsconfig/   shared TypeScript configs
 evals/        Python eval suite: questions with known answers, scored pass/fail
 e2e/          Playwright browser journey, with local Paystack and Claude stand-ins
+docker/       Postgres init script, stack smoke test and checks for compose.yaml and the Dockerfile
 .github/      CI workflow, shared setup action, Dependabot
 ```
 
 ## Getting started
 
-Requirements: Node 22+, pnpm, PostgreSQL 16 and Redis 7 (for the job queue).
+Requirements: Node 22+, pnpm, PostgreSQL 16 and Redis 7 (for the job queue). Docker can provide the last two (below).
 
 ```bash
 pnpm install
 cp .env.example .env      # set DATABASE_URL, AUTH_SECRET and PAYSTACK_KEY_ENCRYPTION_KEY
+docker compose up -d      # optional: PostgreSQL and Redis on localhost, matching .env.example
 pnpm db:migrate           # create the tables
 pnpm dev                  # web on :3000, API on :4000
 pnpm dev:worker           # in a second terminal: posts Paystack payments to the ledger and reconciles settlements
 ```
 
-Redis is expected at `redis://localhost:6379` unless `REDIS_URL` says otherwise (`docker run -p 6379:6379 redis:7` is enough locally).
+Redis is expected at `redis://localhost:6379` unless `REDIS_URL` says otherwise.
 
 `AUTH_SECRET` signs session cookies and the web-to-API service tokens; `PAYSTACK_KEY_ENCRYPTION_KEY` encrypts each business's Paystack secret key at rest. Generate each with `openssl rand -base64 32` and paste them into `.env`. Every app reads the single `.env` at the repo root, and the API refuses to start without them.
 
 - Web: http://localhost:3000 (create an account at `/sign-up`, then set up your business)
 - API health check: http://localhost:4000/health (reports `database: "up"` once Postgres is reachable)
+
+### Running with Docker
+
+[`compose.yaml`](./compose.yaml) has two modes:
+
+```bash
+docker compose up -d                       # PostgreSQL 16 and Redis 7 only, for pnpm dev on the host
+docker compose --profile app up --build    # the whole stack in containers
+docker compose --profile app down          # stop it (add --volumes to wipe the data)
+docker/smoke.sh                            # check a running stack
+```
+
+- **Just the services.** PostgreSQL and Redis listen on `localhost:5432` and `localhost:6379` (loopback only) with the credentials `.env.example` already uses, so `pnpm dev` works against them unchanged. The first start also creates `akonta_test` and `akonta_e2e`, so `TEST_DATABASE_URL` and `pnpm e2e` work with their defaults. Data lives in named volumes and survives restarts.
+- **The whole stack.** The `app` profile adds four containers built from the [`Dockerfile`](./Dockerfile): `migrate` applies pending migrations and exits, then `api` (port 4000) and `worker` start, and `web` (port 3000) once the API is healthy. Open http://localhost:3000 as usual. Stop any `pnpm dev` first, or move the ports.
+- **Secrets stay in `.env`.** Compose reads `AUTH_SECRET`, `PAYSTACK_KEY_ENCRYPTION_KEY` and the optional settings (`ANTHROPIC_API_KEY`, `API_PUBLIC_URL`, the agent and reconciliation limits) from the repo-root `.env` and passes each container only what it needs; nothing secret is baked into an image. The database and Redis URLs always point at the compose services.
+- **Ports are configurable.** Set `POSTGRES_PORT`, `REDIS_PORT`, `API_PORT` or `WEB_PORT` in `.env` when something else uses the defaults.
+
+The images share one multi-stage build: dependencies are fetched from the lockfile once, the API image holds only its production dependencies (via `pnpm deploy`), the web image is Next.js's standalone server (`NEXT_OUTPUT=standalone`), and every runtime image runs as the unprivileged `node` user. Webhooks still need a tunnel to `localhost:4000`, as below.
 
 ### Connecting Paystack (test mode)
 
@@ -286,6 +306,7 @@ Every pull request (and every push to `main`) runs [`.github/workflows/ci.yml`](
 | --- | --- |
 | Lint and typecheck | `pnpm lint` (ESLint: typescript-eslint everywhere, React Hooks and Next.js rules in the web app) and `pnpm typecheck` |
 | Build and test | `pnpm build`, then `pnpm test` with Postgres 16 and Redis 7 service containers, so the database, queue and webhook-to-ledger tests run instead of skipping |
+| Docker Compose stack | Builds every image, starts `docker compose --profile app` with throwaway secrets and runs `docker/smoke.sh` (migrations applied, API healthy against Postgres, worker up, web app serving sign-in) |
 | Browser journey (Playwright) | `pnpm e2e` with Postgres 16 and Redis 7 service containers; needs no secrets, and keeps the report, traces and screenshots when it fails |
 | Migrations match the schema | `prisma migrate deploy` on an empty database, then `pnpm db:check` fails if `schema.prisma` changed without a migration |
 | Eval suite (offline) | Ruff (`pnpm evals:lint`) and the suite's own tests (`pnpm evals:test`) |
