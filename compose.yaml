@@ -1,11 +1,26 @@
 # Local development with Docker Compose.
 #
 #   docker compose up -d                      PostgreSQL and Redis only, for `pnpm dev` on the host
+#   docker compose --profile app up --build   the whole stack in containers: migrations, API,
+#                                             worker and web app, built from the Dockerfile
 #
 # Both publish their usual ports on localhost, so the defaults in .env.example work unchanged.
 # Set POSTGRES_PORT or REDIS_PORT in .env if something else on this machine already uses them.
+#
+# The app containers take their secrets from the repo-root .env (Compose reads it for the
+# ${...} below): AUTH_SECRET and PAYSTACK_KEY_ENCRYPTION_KEY are required, ANTHROPIC_API_KEY
+# turns on chat. Only the variables named here reach a container; the database and Redis
+# URLs always point at the services in this file.
 
 name: akonta
+
+# Shared by the API and the worker, which run the same image.
+x-api-environment: &api-environment
+  DATABASE_URL: postgresql://akonta:akonta@postgres:5432/akonta?schema=public
+  REDIS_URL: redis://redis:6379
+  AUTH_SECRET: ${AUTH_SECRET:-}
+  PAYSTACK_KEY_ENCRYPTION_KEY: ${PAYSTACK_KEY_ENCRYPTION_KEY:-}
+  PAYSTACK_BASE_URL: ${PAYSTACK_BASE_URL:-}
 
 services:
   postgres:
@@ -42,6 +57,76 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+    restart: unless-stopped
+
+  # Applies pending migrations, then exits; the API and worker wait for it to succeed.
+  migrate:
+    profiles: [app]
+    build: { context: ., target: migrate }
+    image: akonta-migrate:local
+    environment:
+      DATABASE_URL: postgresql://akonta:akonta@postgres:5432/akonta?schema=public
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  api:
+    profiles: [app]
+    build: { context: ., target: api }
+    image: akonta-api:local
+    environment:
+      <<: *api-environment
+      PORT: "4000"
+      # The browser-facing origins, as they are reached from this machine.
+      WEB_ORIGIN: http://localhost:${WEB_PORT:-3000}
+      API_PUBLIC_URL: ${API_PUBLIC_URL:-http://localhost:${API_PORT:-4000}}
+      PAYSTACK_CALLBACK_URL: ${PAYSTACK_CALLBACK_URL:-http://localhost:${WEB_PORT:-3000}/dashboard}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      AGENT_MAX_STEPS: ${AGENT_MAX_STEPS:-}
+      AGENT_TIMEOUT_MS: ${AGENT_TIMEOUT_MS:-}
+    ports:
+      - "127.0.0.1:${API_PORT:-4000}:4000"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  # Posts queued Paystack events to the ledger and runs the daily reconciliation.
+  worker:
+    profiles: [app]
+    build: { context: ., target: api }
+    image: akonta-api:local
+    command: ["node", "dist/worker.js"]
+    environment:
+      <<: *api-environment
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-}
+      RECONCILIATION_CRON: ${RECONCILIATION_CRON:-}
+      RECONCILIATION_DAYS: ${RECONCILIATION_DAYS:-}
+    # The image's check calls the API's /health; the worker serves no HTTP.
+    healthcheck:
+      disable: true
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  web:
+    profiles: [app]
+    build: { context: ., target: web }
+    image: akonta-web:local
+    environment:
+      PORT: "3000"
+      DATABASE_URL: postgresql://akonta:akonta@postgres:5432/akonta?schema=public
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      AUTH_URL: http://localhost:${WEB_PORT:-3000}
+      # Server-side calls go straight to the API container.
+      API_URL: http://api:4000
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+    depends_on:
+      api: { condition: service_healthy }
     restart: unless-stopped
 
 volumes:
