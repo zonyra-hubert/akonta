@@ -147,6 +147,43 @@ jobs:
             e2e/test-results
           retention-days: 14
 
+  docker:
+    name: Docker Compose stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # Builds every image from the Dockerfile and starts the whole stack as `docker compose
+    # --profile app up` does locally, then smoke-tests it. Throwaway secrets, so no repository
+    # secrets are needed and pull requests from forks run it too.
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Write a throwaway .env
+        run: |
+          {
+            echo "AUTH_SECRET=$(openssl rand -base64 32)"
+            echo "PAYSTACK_KEY_ENCRYPTION_KEY=$(openssl rand -base64 32)"
+          } > .env
+
+      - name: Check the Compose file
+        run: docker compose --profile app config --quiet
+
+      - name: Build the images
+        run: docker compose --profile app build
+
+      - name: Start the stack
+        run: docker compose --profile app up --detach --wait --wait-timeout 180
+
+      - name: Smoke-test it
+        run: docker/smoke.sh
+
+      - name: Show the logs
+        if: failure()
+        run: docker compose --profile app logs --no-color
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose --profile app down --volumes
+
   evals-offline:
     name: Eval suite (offline)
     runs-on: ubuntu-latest
