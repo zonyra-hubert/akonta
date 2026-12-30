@@ -1,0 +1,27 @@
+# Keeps the image build context small and free of secrets. Images install their own
+# dependencies from the lockfile and build from source, so nothing built locally is needed.
+
+# Secrets: compose passes the few variables each container needs at run time instead.
+.env
+.env.*
+!.env.example
+
+# Dependencies and build output, rebuilt inside the image for its own platform
+**/node_modules
+**/.next
+**/dist
+**/.turbo
+**/*.tsbuildinfo
+packages/db/src/generated
+
+# Not needed to build or run the apps
+.git
+.github
+**/coverage
+**/*.log
+**/.DS_Store
+playwright-report
+test-results
+**/playwright-report
+**/test-results
+evals
