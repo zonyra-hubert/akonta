@@ -31,8 +31,8 @@ function serviceOrigin(name: string) {
  * the boot with a clear message rather than the first request that needs it.
  */
 const envSchema = z.object({
-  PORT: z.coerce.number().int().min(1).max(65_535).default(4000),
-  WEB_ORIGIN: z.url().default("http://localhost:3000"),
+  PORT: blankAsUnset(z.coerce.number().int().min(1).max(65_535).default(4000)),
+  WEB_ORIGIN: blankAsUnset(z.url().default("http://localhost:3000")),
   AUTH_SECRET: z.string().min(16, "AUTH_SECRET must be set (openssl rand -base64 32)"),
   // Read by @akonta/db's getPrisma(); checked here so a missing URL fails the boot.
   DATABASE_URL: z.string().min(1, "DATABASE_URL must point at PostgreSQL"),
@@ -48,17 +48,19 @@ const envSchema = z.object({
       }
     }),
   /** Where Paystack returns the payer after checkout. Defaults to the web dashboard. */
-  PAYSTACK_CALLBACK_URL: z.url({ protocol: /^https?$/ }).optional(),
+  PAYSTACK_CALLBACK_URL: blankAsUnset(z.url({ protocol: /^https?$/ }).optional()),
   /** The API's public origin, used to build the webhook URL merchants give Paystack. */
-  API_PUBLIC_URL: z.url({ protocol: /^https?$/ }).optional(),
+  API_PUBLIC_URL: blankAsUnset(z.url({ protocol: /^https?$/ }).optional()),
   /**
    * Where Paystack's API lives. Only ever changed to point at a local stub (the end-to-end
    * tests); defaults to https://api.paystack.co.
    */
   PAYSTACK_BASE_URL: serviceOrigin("PAYSTACK_BASE_URL"),
   /** Redis for the job queue that posts webhook events to the ledger. */
-  REDIS_URL: z.url({ protocol: /^rediss?$/, error: "REDIS_URL must be a redis:// or rediss:// URL" }).default(
-    "redis://localhost:6379",
+  REDIS_URL: blankAsUnset(
+    z
+      .url({ protocol: /^rediss?$/, error: "REDIS_URL must be a redis:// or rediss:// URL" })
+      .default("redis://localhost:6379"),
   ),
   /** Turns on the chat endpoint. Without it the API runs, and /v1/chat answers 503. */
   ANTHROPIC_API_KEY: blankAsUnset(
@@ -81,7 +83,10 @@ const envSchema = z.object({
   AGENT_TIMEOUT_MS: blankAsUnset(z.coerce.number().int().min(1_000).max(300_000).default(45_000)),
 });
 
-/** `FOO=` in a .env file means "not set", not "set to the empty string". */
+/**
+ * `FOO=` in a .env file means "not set", not "set to the empty string". Docker Compose passes
+ * `${FOO:-}` the same way, so every optional variable goes through this.
+ */
 function blankAsUnset<S extends z.ZodType>(schema: S) {
   return z.preprocess((value) => (value === "" ? undefined : value), schema);
 }
@@ -177,7 +182,7 @@ const workerEnvSchema = z.object({
   DATABASE_URL: envSchema.shape.DATABASE_URL,
   REDIS_URL: envSchema.shape.REDIS_URL,
   /** Jobs the worker runs at once. */
-  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(50).default(5),
+  WORKER_CONCURRENCY: blankAsUnset(z.coerce.number().int().min(1).max(50).default(5)),
   /** Unseals Paystack keys for reconciliation. Optional: without it, reconciliation is off. */
   PAYSTACK_KEY_ENCRYPTION_KEY: blankAsUnset(envSchema.shape.PAYSTACK_KEY_ENCRYPTION_KEY.optional()),
   /** Where reconciliation calls Paystack; see the API's PAYSTACK_BASE_URL. */

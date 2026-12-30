@@ -22,6 +22,31 @@ describe("loadConfig", () => {
     expect(config.paystackBaseUrl).toBe("https://api.paystack.co");
   });
 
+  it("treats every blank optional variable as unset, as Docker Compose passes them", () => {
+    const blank = {
+      PORT: "",
+      WEB_ORIGIN: "",
+      PAYSTACK_CALLBACK_URL: "",
+      API_PUBLIC_URL: "",
+      PAYSTACK_BASE_URL: "",
+      REDIS_URL: "",
+      ANTHROPIC_API_KEY: "",
+      ANTHROPIC_BASE_URL: "",
+      ANTHROPIC_MODEL: "",
+      AGENT_MAX_STEPS: "",
+      AGENT_TIMEOUT_MS: "",
+    };
+    expect(loadConfig({ ...base, ...blank })).toEqual(loadConfig(base));
+  });
+
+  it("still requires the secrets when they are blank", () => {
+    expect(() => loadConfig({ ...base, AUTH_SECRET: "" })).toThrow(/AUTH_SECRET must be set/);
+    expect(() => loadConfig({ ...base, PAYSTACK_KEY_ENCRYPTION_KEY: "" })).toThrow(
+      /PAYSTACK_KEY_ENCRYPTION_KEY must be set/,
+    );
+    expect(() => loadConfig({ ...base, DATABASE_URL: "" })).toThrow(/DATABASE_URL must point at PostgreSQL/);
+  });
+
   it("lets PAYSTACK_BASE_URL point at another https origin or a local stub", () => {
     expect(loadConfig({ ...base, PAYSTACK_BASE_URL: "https://paystack.proxy.internal/" }).paystackBaseUrl).toBe(
       "https://paystack.proxy.internal",
@@ -144,6 +169,21 @@ describe("loadWorkerConfig", () => {
       concurrency: 5,
       reconciliation: null,
     });
+  });
+
+  it("treats a blank REDIS_URL, WORKER_CONCURRENCY or encryption key as unset", () => {
+    const env = { DATABASE_URL: base.DATABASE_URL };
+    const blank = {
+      ...env,
+      REDIS_URL: "",
+      WORKER_CONCURRENCY: "",
+      PAYSTACK_KEY_ENCRYPTION_KEY: "",
+      PAYSTACK_BASE_URL: "",
+      RECONCILIATION_CRON: "",
+      RECONCILIATION_DAYS: "",
+    };
+    expect(loadWorkerConfig(blank)).toEqual(loadWorkerConfig(env));
+    expect(loadWorkerConfig(blank).concurrency).toBe(5);
   });
 
   it("reads REDIS_URL and WORKER_CONCURRENCY", () => {
