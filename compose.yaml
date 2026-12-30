@@ -1,0 +1,47 @@
+# Local development with Docker Compose.
+#
+#   docker compose up -d                      PostgreSQL and Redis only, for `pnpm dev` on the host
+#
+# Both publish their usual ports on localhost, so the defaults in .env.example work unchanged.
+# Set POSTGRES_PORT or REDIS_PORT in .env if something else on this machine already uses them.
+
+name: akonta
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: akonta
+      POSTGRES_PASSWORD: akonta
+      POSTGRES_DB: akonta
+    ports:
+      # Loopback only: the throwaway password is fine for a database nobody else can reach.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U akonta -d akonta"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    # Append-only, so queued webhook events and reconciliation jobs survive a restart.
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres-data:
+  redis-data:
