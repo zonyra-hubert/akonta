@@ -49,3 +49,23 @@ RUN --mount=type=cache,id=akonta-pnpm-store,target=/pnpm/store \
 
 # The API (with every package it uses) and the web app as a standalone server.
 RUN NEXT_OUTPUT=standalone pnpm turbo run build --filter=@akonta/api --filter=@akonta/web
+
+# ---------------------------------------------------------------------------------------
+# api-bundle: the API with only its production dependencies. `pnpm deploy` copies the
+# workspace packages it uses (their built dist/) into a plain node_modules, so the runtime
+# image needs neither pnpm nor the rest of the monorepo.
+FROM build AS api-bundle
+RUN --mount=type=cache,id=akonta-pnpm-store,target=/pnpm/store \
+    pnpm --filter @akonta/api deploy --legacy --prod /out/api
+
+# ---------------------------------------------------------------------------------------
+# api: the Express API (`node dist/index.js`). compose.yaml runs the posting and
+# reconciliation worker from this image too, with `node dist/worker.js`.
+FROM base AS api
+COPY --from=api-bundle --chown=node:node /out/api /app
+USER node
+EXPOSE 4000
+# /health answers 503 until PostgreSQL does, so this also reports a lost database.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=5 \
+    CMD ["node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 4000) + '/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+CMD ["node", "dist/index.js"]
