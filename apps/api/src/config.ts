@@ -2,6 +2,7 @@ import { PAYSTACK_BASE_URL } from "@akonta/paystack";
 import { deriveServiceTokenKey } from "@akonta/service-auth";
 import { z } from "zod";
 import { parseEncryptionKey } from "./crypto/secret-box.js";
+import { LOG_LEVELS, type LogLevel } from "./observability/logger.js";
 
 /** Hosts that never leave the machine, so plain http to them cannot leak a secret in transit. */
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -30,7 +31,13 @@ function serviceOrigin(name: string) {
  * Environment variables the API needs, validated once at startup so a missing secret fails
  * the boot with a clear message rather than the first request that needs it.
  */
+/** How much the API and worker log; `info` unless set. */
+const logLevelSchema = blankAsUnset(
+  z.enum(LOG_LEVELS, { error: `LOG_LEVEL must be one of ${LOG_LEVELS.join(", ")}` }).default("info"),
+);
+
 const envSchema = z.object({
+  LOG_LEVEL: logLevelSchema,
   PORT: blankAsUnset(z.coerce.number().int().min(1).max(65_535).default(4000)),
   WEB_ORIGIN: blankAsUnset(z.url().default("http://localhost:3000")),
   AUTH_SECRET: z.string().min(16, "AUTH_SECRET must be set (openssl rand -base64 32)"),
@@ -92,6 +99,7 @@ function blankAsUnset<S extends z.ZodType>(schema: S) {
 }
 
 export interface ApiConfig {
+  readonly logLevel: LogLevel;
   readonly port: number;
   /** The web app's origin: allowed by CORS. */
   readonly webOrigin: string;
@@ -138,6 +146,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     throw new Error(`Invalid API environment:\n${z.prettifyError(parsed.error)}`);
   }
   const {
+    LOG_LEVEL,
     PORT,
     WEB_ORIGIN,
     AUTH_SECRET,
@@ -154,6 +163,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   } = parsed.data;
   const webOrigin = WEB_ORIGIN.replace(/\/+$/, "");
   return {
+    logLevel: LOG_LEVEL,
     port: PORT,
     webOrigin,
     serviceTokenKey: deriveServiceTokenKey(AUTH_SECRET),
@@ -179,6 +189,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
 const CRON_PATTERN = /^\s*(\S+\s+){4}\S+\s*$/;
 
 const workerEnvSchema = z.object({
+  LOG_LEVEL: logLevelSchema,
   DATABASE_URL: envSchema.shape.DATABASE_URL,
   REDIS_URL: envSchema.shape.REDIS_URL,
   /** Jobs the worker runs at once. */
@@ -196,6 +207,7 @@ const workerEnvSchema = z.object({
 });
 
 export interface WorkerConfig {
+  readonly logLevel: LogLevel;
   readonly redisUrl: string;
   readonly concurrency: number;
   /** Comparing Paystack settlements with the ledger; null when the encryption key is not set. */
@@ -224,6 +236,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     throw new Error(`Invalid worker environment:\n${z.prettifyError(parsed.error)}`);
   }
   const {
+    LOG_LEVEL,
     REDIS_URL,
     WORKER_CONCURRENCY,
     PAYSTACK_KEY_ENCRYPTION_KEY,
@@ -232,6 +245,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     RECONCILIATION_DAYS,
   } = parsed.data;
   return {
+    logLevel: LOG_LEVEL,
     redisUrl: REDIS_URL,
     concurrency: WORKER_CONCURRENCY,
     reconciliation: PAYSTACK_KEY_ENCRYPTION_KEY

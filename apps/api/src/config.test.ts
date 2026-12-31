@@ -165,6 +165,7 @@ describe("loadConfig", () => {
 describe("loadWorkerConfig", () => {
   it("needs only the database, with defaults for Redis and concurrency", () => {
     expect(loadWorkerConfig({ DATABASE_URL: "postgresql://localhost/akonta" })).toEqual({
+      logLevel: "info",
       redisUrl: "redis://localhost:6379",
       concurrency: 5,
       reconciliation: null,
@@ -193,7 +194,7 @@ describe("loadWorkerConfig", () => {
         REDIS_URL: "rediss://cache.internal:6380",
         WORKER_CONCURRENCY: "12",
       }),
-    ).toEqual({ redisUrl: "rediss://cache.internal:6380", concurrency: 12, reconciliation: null });
+    ).toEqual({ logLevel: "info", redisUrl: "rediss://cache.internal:6380", concurrency: 12, reconciliation: null });
   });
 
   it("rejects a missing database and out-of-range concurrency", () => {
