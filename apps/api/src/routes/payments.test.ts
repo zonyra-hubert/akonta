@@ -71,7 +71,6 @@ describe("POST /v1/payments/initialize", () => {
 
   it("returns 503 when Paystack is down and stores nothing", async () => {
     const { app, paystack, payments } = await connectedApi();
-    vi.spyOn(console, "warn").mockImplementation(() => {});
     paystack.failWith = new PaystackError("UNAVAILABLE", "timeout");
     const response = await request(app)
       .post(PATH)

@@ -1,25 +1,22 @@
 import request from "supertest";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createTestApi } from "../testing/app.js";
 import { paystackWebhookUrl } from "./webhooks.js";
 import { bearerFor } from "../testing/auth.js";
 import { TEST_SECRET_KEY } from "../testing/paystack.js";
 import { chargeSuccessEvent, signedDelivery } from "../testing/webhooks.js";
+import { captureLogs } from "../testing/logs.js";
+import type { Logger } from "../observability/logger.js";
 
 const PATH = "/webhooks/paystack/biz_1";
-
-beforeEach(() => {
-  // Rejections are logged on purpose; keep test output readable.
-  vi.spyOn(console, "warn").mockImplementation(() => {});
-});
 
 afterEach(() => {
   vi.restoreAllMocks();
 });
 
 /** A test API where biz_1 has connected Paystack. */
-async function connectedApi() {
-  const api = createTestApi();
+async function connectedApi(logger?: Logger) {
+  const api = createTestApi(logger && { logger });
   await api.connections.connect("biz_1", { secretKey: TEST_SECRET_KEY });
   return api;
 }
@@ -79,7 +76,6 @@ describe("POST /webhooks/paystack/:businessId", () => {
   });
 
   it("returns 500 when the event cannot be queued, so Paystack retries", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
     const { app, queue } = await connectedApi();
     queue.failWith = new Error("Redis is down");
     const { rawBody, signature } = signedDelivery(chargeSuccessEvent());
@@ -124,6 +120,20 @@ describe("POST /webhooks/paystack/:businessId", () => {
   });
 
   describe("refused deliveries", () => {
+    it("logs which rule refused a delivery, for which business, without the body or signature", async () => {
+      const { logger, lines } = captureLogs();
+      const { app } = await connectedApi(logger);
+      const { rawBody } = signedDelivery(chargeSuccessEvent());
+
+      await deliver(app, PATH, rawBody, "f".repeat(128));
+
+      expect(lines).toContainEqual(
+        expect.objectContaining({ level: "warn", businessId: "biz_1", code: "SIGNATURE_INVALID", msg: "Rejected Paystack webhook" }),
+      );
+      expect(JSON.stringify(lines)).not.toContain("f".repeat(128));
+      expect(JSON.stringify(lines)).not.toContain(rawBody.toString("utf8"));
+    });
+
     it("returns 401 without a signature", async () => {
       const { app, events } = await connectedApi();
       const { rawBody } = signedDelivery(chargeSuccessEvent());
@@ -217,7 +227,6 @@ describe("POST /webhooks/paystack/:businessId", () => {
 
   it("returns 500 when the event cannot be stored, so Paystack retries", async () => {
     const { app, events } = await connectedApi();
-    vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(events, "record").mockRejectedValueOnce(new Error("connection refused"));
     const { rawBody, signature } = signedDelivery(chargeSuccessEvent());
 

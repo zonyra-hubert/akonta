@@ -1,11 +1,14 @@
 import express from "express";
 import request from "supertest";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { requestContext } from "../observability/request-context.js";
+import { captureLogs } from "../testing/logs.js";
 import { HttpError, errorHandler, notFoundHandler, parseOrThrow } from "./errors.js";
 
-function appThrowing(error: unknown) {
+function appThrowing(error: unknown, logs = captureLogs()) {
   const app = express();
+  app.use(requestContext({ logger: logs.logger }));
   app.use(express.json({ limit: "1kb" }));
   app.post("/boom", () => {
     throw error;
@@ -15,10 +18,6 @@ function appThrowing(error: unknown) {
   return app;
 }
 
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
 describe("errorHandler", () => {
   it("renders an HttpError with its status, code and details", async () => {
     const app = appThrowing(new HttpError(409, "CONFLICT", "Already there.", { id: "x" }));
@@ -27,14 +26,27 @@ describe("errorHandler", () => {
     expect(response.body).toEqual({ error: { code: "CONFLICT", message: "Already there.", details: { id: "x" } } });
   });
 
-  it("hides unexpected errors behind a generic 500 and logs them", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    const app = appThrowing(new Error("db password is hunter2"));
+  it("hides unexpected errors behind a generic 500 and logs them with the request id", async () => {
+    const logs = captureLogs();
+    const app = appThrowing(new Error("db password is hunter2"), logs);
     const response = await request(app).post("/boom");
     expect(response.status).toBe(500);
     expect(response.body).toEqual({ error: { code: "INTERNAL_ERROR", message: "Something went wrong on our side." } });
     expect(JSON.stringify(response.body)).not.toContain("hunter2");
-    expect(log).toHaveBeenCalledOnce();
+    const errors = logs.lines.filter((line) => line.level === "error");
+    expect(errors).toEqual([
+      expect.objectContaining({
+        msg: "Unhandled error",
+        requestId: response.get("X-Request-Id"),
+        err: expect.objectContaining({ message: "db password is hunter2" }),
+      }),
+    ]);
+  });
+
+  it("does not log deliberate HttpErrors as errors", async () => {
+    const logs = captureLogs();
+    await request(appThrowing(new HttpError(503, "PAYSTACK_UNAVAILABLE", "Down."), logs)).post("/boom");
+    expect(logs.lines.filter((line) => line.level === "error")).toEqual([]);
   });
 
   it("turns malformed JSON into a 400", async () => {

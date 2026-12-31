@@ -1,6 +1,8 @@
 import { PaystackError } from "@akonta/paystack";
 import type { ErrorRequestHandler } from "express";
 import { HttpError } from "../http/errors.js";
+import type { Logger } from "../observability/logger.js";
+import { requestLogger } from "../observability/request-context.js";
 import { PaystackConnectionError } from "./connection-service.js";
 
 /**
@@ -11,11 +13,11 @@ import { PaystackConnectionError } from "./connection-service.js";
  * - Paystack being down is a 503, because retrying later can work; anything else Paystack
  *   refused is a 502, since it is an upstream failure rather than the caller's fault.
  */
-export const paystackErrorMapper: ErrorRequestHandler = (error, _req, _res, next) => {
-  next(toHttpError(error));
+export const paystackErrorMapper: ErrorRequestHandler = (error, _req, res, next) => {
+  next(toHttpError(error, requestLogger(res)));
 };
 
-function toHttpError(error: unknown): unknown {
+function toHttpError(error: unknown, log: Logger): unknown {
   if (error instanceof PaystackConnectionError) {
     if (error.code === "NOT_CONNECTED") {
       return new HttpError(409, "PAYSTACK_NOT_CONNECTED", error.message);
@@ -24,11 +26,11 @@ function toHttpError(error: unknown): unknown {
   }
   if (error instanceof PaystackError) {
     if (error.code === "UNAVAILABLE") {
-      console.warn(`Paystack unavailable: ${error.message}`);
+      log.warn({ reason: error.message }, "Paystack unavailable");
       return new HttpError(503, "PAYSTACK_UNAVAILABLE", "Paystack is not responding. Try again in a minute.");
     }
     // Log the upstream detail for us; the client gets a stable, generic message.
-    console.error(error);
+    log.error({ err: error }, "Paystack refused a request");
     return new HttpError(502, "PAYSTACK_ERROR", "Paystack could not complete the request.");
   }
   return error;

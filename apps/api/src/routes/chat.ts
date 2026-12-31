@@ -5,6 +5,8 @@ import { chatRequestSchema, type AnswerQuestion } from "../chat/answer-question.
 import type { ChatStreamEvent } from "../chat/chat-events.js";
 import { HttpError, parseOrThrow } from "../http/errors.js";
 import { startNdjson } from "../http/ndjson.js";
+import type { Logger } from "../observability/logger.js";
+import { requestLogger } from "../observability/request-context.js";
 
 /**
  * `/v1/chat`.
@@ -49,7 +51,7 @@ export function createChatRouter(answerQuestion: AnswerQuestion | null): Router 
       });
       stream.write({ type: "answer", ...answer });
     } catch (error) {
-      const failure = toChatHttpError(error);
+      const failure = toChatHttpError(error, requestLogger(res));
       // A cancelled run has no one left to tell.
       if (failure) stream.write({ type: "error", error: { code: failure.code, message: failure.message } });
     } finally {
@@ -92,18 +94,20 @@ const INTERNAL_ERROR = new HttpError(500, "INTERNAL_ERROR", "Something went wron
  * cancelled for it. Logs what an operator needs to see. Shared by both endpoints so a streamed
  * failure reads exactly like a non-streamed one.
  */
-function toChatHttpError(error: unknown): HttpError | null {
+function toChatHttpError(error: unknown, log: Logger): HttpError | null {
   if (error instanceof AgentAbortedError) return null;
   if (error instanceof AgentTimeoutError) {
     return new HttpError(504, "CHAT_TIMEOUT", "That took too long to work out. Try a simpler question.");
   }
   if (isModelError(error)) {
     // Not the owner's doing and not transient: an operator needs to see these.
-    if (error.code === "MISCONFIGURED" || error.code === "REJECTED") console.error(error);
+    if (error.code === "MISCONFIGURED" || error.code === "REJECTED") {
+      log.error({ err: error, code: error.code }, "Anthropic refused the chat request");
+    }
     return MODEL_ERRORS[error.code];
   }
   if (error instanceof HttpError) return error;
-  console.error(error);
+  log.error({ err: error }, "Chat run failed");
   return INTERNAL_ERROR;
 }
 
@@ -118,7 +122,7 @@ const chatErrorMapper: ErrorRequestHandler = (error, _req, res, next) => {
     next(error);
     return;
   }
-  const failure = toChatHttpError(error);
+  const failure = toChatHttpError(error, requestLogger(res));
   if (!failure) {
     if (!res.headersSent) res.end();
     return;

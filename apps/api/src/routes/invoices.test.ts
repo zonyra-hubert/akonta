@@ -146,7 +146,6 @@ describe("POST /v1/invoices/:invoiceId/payment-link", () => {
     expect(notConnected.status).toBe(409);
     expect(notConnected.body.error.code).toBe("PAYSTACK_NOT_CONNECTED");
 
-    vi.spyOn(console, "warn").mockImplementation(() => {});
     paystack.failWith = new PaystackError("UNAVAILABLE", "timeout");
     expect((await post("owner", linkPath(await issue()))).status).toBe(503);
   });

@@ -60,7 +60,6 @@ describe("PUT /v1/paystack/connection", () => {
 
   it("returns 503 when Paystack is unreachable", async () => {
     const { app, paystack } = createTestApi();
-    vi.spyOn(console, "warn").mockImplementation(() => {});
     paystack.failWith = new PaystackError("UNAVAILABLE", "timeout");
     const response = await request(app)
       .put(PATH)
@@ -71,7 +70,6 @@ describe("PUT /v1/paystack/connection", () => {
   });
 
   it("returns 502 for other upstream failures without leaking Paystack's message", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
     const { app, paystack } = createTestApi();
     paystack.failWith = new PaystackError("INVALID_RESPONSE", "internal upstream detail");
     const response = await request(app)

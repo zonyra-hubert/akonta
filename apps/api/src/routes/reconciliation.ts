@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { businessAuth } from "../auth/authenticate.js";
 import { HttpError } from "../http/errors.js";
+import { requestLogger } from "../observability/request-context.js";
 import type { PaystackConnections } from "../paystack/connection-service.js";
 import type { ReconciliationQueue } from "../reconciliation/queue.js";
 import type { ReconciliationStore, StoredRun } from "../reconciliation/reconciliation-store.js";
@@ -39,7 +40,7 @@ export function createReconciliationRouter({ store, queue, paystack }: Reconcili
     try {
       await queue.enqueueBusiness(businessId);
     } catch (error) {
-      console.error(`Could not queue reconciliation for business ${businessId}`, error);
+      requestLogger(res).error({ err: error, businessId }, "Could not queue reconciliation");
       throw new HttpError(503, "RECONCILIATION_UNAVAILABLE", "Reconciliation cannot start right now. Try again in a minute.");
     }
     res.status(202).json({ queued: true });

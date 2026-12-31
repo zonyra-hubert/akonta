@@ -1,6 +1,6 @@
 import { ReconciliationIssueKind } from "@akonta/db";
 import request from "supertest";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createTestApi } from "../testing/app.js";
 import { bearerFor } from "../testing/auth.js";
 import { TEST_SECRET_KEY } from "../testing/paystack.js";
@@ -120,7 +120,6 @@ describe("POST /v1/reconciliation/runs", () => {
   });
 
   it("answers 503 when the queue is down", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
     const { app, connections, reconciliationQueue } = createTestApi();
     await connections.connect("biz_1", { secretKey: TEST_SECRET_KEY });
     reconciliationQueue.failWith = new Error("ECONNREFUSED 127.0.0.1:6379");
@@ -132,7 +131,6 @@ describe("POST /v1/reconciliation/runs", () => {
       code: "RECONCILIATION_UNAVAILABLE",
       message: "Reconciliation cannot start right now. Try again in a minute.",
     });
-    vi.restoreAllMocks();
   });
 
   it("only ever queues the caller's own business", async () => {

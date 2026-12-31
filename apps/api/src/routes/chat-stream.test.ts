@@ -145,7 +145,6 @@ describe("POST /v1/chat/stream", () => {
     [new ModelError("REJECTED", "Anthropic API rejected"), "CHAT_FAILED"],
     [new Error("connection string leaked"), "INTERNAL_ERROR"],
   ])("ends with an error event for %s", async (error, code) => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
     const response = await ask(apiFailingWith(error).app);
 
     expect(response.status).toBe(200);
@@ -155,7 +154,6 @@ describe("POST /v1/chat/stream", () => {
   });
 
   it("keeps the tool events it already sent when the run fails afterwards", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
     const { app } = apiWithAgent([
       toolCall("t1", "get_revenue", { period: "today" }),
       async () => Promise.reject(new ModelError("UNAVAILABLE", "overloaded")),

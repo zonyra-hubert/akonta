@@ -2,6 +2,7 @@ import { PAYSTACK_SIGNATURE_HEADER } from "@akonta/paystack";
 import express, { Router, type ErrorRequestHandler } from "express";
 import { z } from "zod";
 import { HttpError } from "../http/errors.js";
+import { requestLogger } from "../observability/request-context.js";
 import { PaystackConnectionError } from "../paystack/connection-service.js";
 import {
   WebhookRejectedError,
@@ -50,6 +51,8 @@ export function createWebhooksRouter({ receivePaystackWebhook }: WebhookDependen
     async (req, res) => {
       const businessId = businessIdSchema.safeParse(req.params.businessId);
       if (!businessId.success) throw new HttpError(404, "NOT_FOUND", "Unknown webhook.");
+      // Everything logged about this delivery from here on says which business it was for.
+      res.locals.log = requestLogger(res).child({ businessId: businessId.data });
 
       const received = await receivePaystackWebhook({
         businessId: businessId.data,
@@ -74,14 +77,14 @@ const rejectionStatus: Record<WebhookRejectionCode, number> = {
  * Turns refused deliveries into terse HTTP errors. Callers learn which rule failed but never
  * why in detail; the specifics go to our logs, where an operator can act on them.
  */
-const webhookErrorMapper: ErrorRequestHandler = (error, req, _res, next) => {
+const webhookErrorMapper: ErrorRequestHandler = (error, _req, res, next) => {
   if (error instanceof WebhookRejectedError) {
-    console.warn(`Rejected Paystack webhook at ${req.originalUrl}: ${error.code} ${error.message}`);
+    requestLogger(res).warn({ code: error.code, reason: error.message }, "Rejected Paystack webhook");
     next(new HttpError(rejectionStatus[error.code], error.code, "Webhook rejected."));
     return;
   }
   if (error instanceof PaystackConnectionError && error.code === "NOT_CONNECTED") {
-    console.warn(`Paystack webhook for a business without keys: ${req.originalUrl}`);
+    requestLogger(res).warn("Paystack webhook for a business without keys");
     next(new HttpError(404, "PAYSTACK_NOT_CONNECTED", "Unknown webhook."));
     return;
   }

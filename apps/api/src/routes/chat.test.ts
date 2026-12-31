@@ -7,6 +7,8 @@ import { FALLBACK_ANSWERS, createAnswerQuestion, type AnswerQuestion } from "../
 import { FakeModel, fakeAgentData, reply, toolCall, type FakeTurn } from "../testing/agent.js";
 import { createTestApi } from "../testing/app.js";
 import { bearerFor } from "../testing/auth.js";
+import { captureLogs } from "../testing/logs.js";
+import type { Logger } from "../observability/logger.js";
 
 const PATH = "/v1/chat";
 const ASK = { messages: [{ role: "user", content: "How much did I make today?" }] };
@@ -24,9 +26,9 @@ function apiWithAgent(turns: readonly FakeTurn[]) {
 }
 
 /** A test API whose chat fails with `error`. */
-function apiFailingWith(error: unknown) {
+function apiFailingWith(error: unknown, logger?: Logger) {
   const answerQuestion: AnswerQuestion = async () => Promise.reject(error);
-  return createTestApi({ answerQuestion });
+  return createTestApi({ answerQuestion, ...(logger && { logger }) });
 }
 
 async function ask(app: Parameters<typeof request>[0], user = "owner", body: object = ASK) {
@@ -134,7 +136,6 @@ describe("POST /v1/chat", () => {
     ["MISCONFIGURED", 503, "CHAT_UNAVAILABLE"],
     ["REJECTED", 502, "CHAT_FAILED"],
   ] as const)("maps a %s model error to %i %s", async (code: ModelErrorCode, status, errorCode) => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
     const response = await ask(apiFailingWith(new ModelError(code, "Anthropic API returned something")).app);
     expect(response.status).toBe(status);
     expect(response.body.error.code).toBe(errorCode);
@@ -142,15 +143,15 @@ describe("POST /v1/chat", () => {
   });
 
   it("logs only the model errors an operator must fix", async () => {
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    await ask(apiFailingWith(new ModelError("RATE_LIMITED", "slow down")).app);
-    expect(log).not.toHaveBeenCalled();
-    await ask(apiFailingWith(new ModelError("MISCONFIGURED", "bad key")).app);
-    expect(log).toHaveBeenCalledTimes(1);
+    const { logger, lines } = captureLogs();
+    const errors = () => lines.filter((line) => line.level === "error");
+    await ask(apiFailingWith(new ModelError("RATE_LIMITED", "slow down"), logger).app);
+    expect(errors()).toEqual([]);
+    await ask(apiFailingWith(new ModelError("MISCONFIGURED", "bad key"), logger).app);
+    expect(errors()).toEqual([expect.objectContaining({ code: "MISCONFIGURED", msg: "Anthropic refused the chat request" })]);
   });
 
   it("hides unexpected failures behind a generic 500", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
     const response = await ask(apiFailingWith(new Error("connection string leaked")).app);
     expect(response.status).toBe(500);
     expect(response.body.error.code).toBe("INTERNAL_ERROR");
