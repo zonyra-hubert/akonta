@@ -248,3 +248,57 @@ describe("POST /webhooks/paystack/:businessId", () => {
     expect(response.body.error.code).toBe("MALFORMED_BODY");
   });
 });
+
+describe("webhook rate limit", () => {
+  async function limitedApi(limit: number) {
+    const api = createTestApi({ webhookRateLimit: { limit, windowMs: 60_000 } });
+    await api.connections.connect("biz_1", { secretKey: TEST_SECRET_KEY });
+    return api;
+  }
+
+  it("refuses deliveries over the limit with 429 and Retry-After, before verifying or storing them", async () => {
+    const { app, events } = await limitedApi(2);
+    for (const reference of ["ref_1", "ref_2"]) {
+      const { rawBody, signature } = signedDelivery(chargeSuccessEvent({ reference, id: reference === "ref_1" ? 1 : 2 }));
+      expect((await deliver(app, PATH, rawBody, signature)).status).toBe(200);
+    }
+    const record = vi.spyOn(events, "record");
+    const { rawBody, signature } = signedDelivery(chargeSuccessEvent({ reference: "ref_3" }));
+
+    const refused = await deliver(app, PATH, rawBody, signature);
+
+    expect(refused.status).toBe(429);
+    expect(refused.get("Retry-After")).toMatch(/^\d+$/);
+    expect(refused.body).toEqual({ error: { code: "RATE_LIMITED", message: "Too many webhook deliveries. Try again later." } });
+    expect(record).not.toHaveBeenCalled();
+    expect(events.rows).toHaveLength(2);
+  });
+
+  it("counts junk against the URL too, so a flood cannot bypass the limit with bad signatures", async () => {
+    const { app } = await limitedApi(2);
+    const { rawBody, signature } = signedDelivery(chargeSuccessEvent());
+    expect((await deliver(app, PATH, rawBody, "0".repeat(128))).status).toBe(401);
+    expect((await deliver(app, PATH, rawBody, "0".repeat(128))).status).toBe(401);
+    expect((await deliver(app, PATH, rawBody, signature)).status).toBe(429);
+  });
+
+  it("limits each business's URL separately", async () => {
+    const { app, connections } = await limitedApi(1);
+    await connections.connect("biz_2", { secretKey: TEST_SECRET_KEY });
+    const { rawBody, signature } = signedDelivery(chargeSuccessEvent());
+    expect((await deliver(app, PATH, rawBody, signature)).status).toBe(200);
+    expect((await deliver(app, PATH, rawBody, signature)).status).toBe(429);
+    const other = signedDelivery(chargeSuccessEvent({ reference: "ref_other" }));
+    expect((await deliver(app, "/webhooks/paystack/biz_2", other.rawBody, other.signature)).status).not.toBe(429);
+  });
+
+  it("leaves business ids that cannot exist to the 404, uncounted", async () => {
+    const { app } = await limitedApi(1);
+    const { rawBody, signature } = signedDelivery(chargeSuccessEvent());
+    for (let i = 0; i < 3; i++) {
+      const response = await deliver(app, "/webhooks/paystack/not%20an%20id", rawBody, signature);
+      expect(response.status).toBe(404);
+      expect(response.get("RateLimit-Limit")).toBeUndefined();
+    }
+  });
+});

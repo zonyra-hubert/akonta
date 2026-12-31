@@ -34,13 +34,15 @@ export interface TestApiOptions {
   readonly logger?: Logger;
   /** Caps chat questions per business, counted in memory. No limit unless given. */
   readonly chatRateLimit?: RateLimitRule;
+  /** Caps webhook deliveries per business URL, counted in memory. No limit unless given. */
+  readonly webhookRateLimit?: RateLimitRule;
 }
 
 /**
  * The full API wired to in-memory fakes. Users: "owner" owns biz_1, "rival" owns biz_2,
  * "newcomer" has no business yet.
  */
-export function createTestApi({ answerQuestion, logger, chatRateLimit }: TestApiOptions = {}) {
+export function createTestApi({ answerQuestion, logger, chatRateLimit, webhookRateLimit }: TestApiOptions = {}) {
   const rateLimitStore = new InMemoryRateLimitStore();
   const connectionStore = new InMemoryConnectionStore();
   const paystack = new FakePaystack();
@@ -104,7 +106,10 @@ export function createTestApi({ answerQuestion, logger, chatRateLimit }: TestApi
       ...(answerQuestion && { answerQuestion }),
       ...(chatRateLimit && { chatRateLimit: { store: rateLimitStore, rule: chatRateLimit } }),
     },
-    webhooks: { receivePaystackWebhook: createReceivePaystackWebhook({ connections, events, queue }) },
+    webhooks: {
+      receivePaystackWebhook: createReceivePaystackWebhook({ connections, events, queue }),
+      ...(webhookRateLimit && { rateLimit: { store: rateLimitStore, rule: webhookRateLimit } }),
+    },
   });
 
   return {

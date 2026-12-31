@@ -4,6 +4,7 @@ import { z } from "zod";
 import { HttpError } from "../http/errors.js";
 import { requestLogger } from "../observability/request-context.js";
 import { PaystackConnectionError } from "../paystack/connection-service.js";
+import { webhookRateLimit, type RouteRateLimit } from "../rate-limit/limits.js";
 import {
   WebhookRejectedError,
   type ReceivePaystackWebhook,
@@ -27,6 +28,8 @@ export function paystackWebhookUrl(publicUrl: string, businessId: string): strin
 
 export interface WebhookDependencies {
   readonly receivePaystackWebhook: ReceivePaystackWebhook;
+  /** Caps deliveries per business URL. Omit for no limit (tests that do not exercise it). */
+  readonly rateLimit?: RouteRateLimit;
 }
 
 /**
@@ -41,21 +44,24 @@ export interface WebhookDependencies {
  * Mount it before `express.json()`: the signature covers the exact bytes Paystack sent, so the
  * body must reach the handler unparsed.
  */
-export function createWebhooksRouter({ receivePaystackWebhook }: WebhookDependencies): Router {
+export function createWebhooksRouter({ receivePaystackWebhook, rateLimit }: WebhookDependencies): Router {
   const router = Router();
+  const limit = rateLimit ? [webhookRateLimit(rateLimit, (req) => validBusinessId(req.params.businessId))] : [];
 
   router.post(
     "/paystack/:businessId",
+    // First: a flood is turned away before its body is read or its signature checked.
+    ...limit,
     // Whatever the Content-Type, keep the bytes: a missing header must not skip verification.
     express.raw({ type: () => true, limit: WEBHOOK_BODY_LIMIT }),
     async (req, res) => {
-      const businessId = businessIdSchema.safeParse(req.params.businessId);
-      if (!businessId.success) throw new HttpError(404, "NOT_FOUND", "Unknown webhook.");
+      const businessId = validBusinessId(req.params.businessId);
+      if (!businessId) throw new HttpError(404, "NOT_FOUND", "Unknown webhook.");
       // Everything logged about this delivery from here on says which business it was for.
-      res.locals.log = requestLogger(res).child({ businessId: businessId.data });
+      res.locals.log = requestLogger(res).child({ businessId });
 
       const received = await receivePaystackWebhook({
-        businessId: businessId.data,
+        businessId,
         rawBody: Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0),
         signature: req.get(PAYSTACK_SIGNATURE_HEADER),
       });
@@ -65,6 +71,11 @@ export function createWebhooksRouter({ receivePaystackWebhook }: WebhookDependen
 
   router.use(webhookErrorMapper);
   return router;
+}
+
+function validBusinessId(value: unknown): string | null {
+  const parsed = businessIdSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
 
 const rejectionStatus: Record<WebhookRejectionCode, number> = {

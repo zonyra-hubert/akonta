@@ -136,6 +136,10 @@ const app = createApp({
       events: new PrismaPaystackEventStore(db),
       queue: eventQueue,
     }),
+    rateLimit: {
+      store: rateLimitStore,
+      rule: { limit: config.rateLimits.webhookPerMinute, windowMs: ONE_MINUTE_MS },
+    },
   },
 });
 
