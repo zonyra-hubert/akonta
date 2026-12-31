@@ -22,6 +22,26 @@ describe("loadConfig", () => {
     expect(config.paystackBaseUrl).toBe("https://api.paystack.co");
     expect(config.logLevel).toBe("info");
     expect(config.rateLimits).toEqual({ chatPerMinute: 20, webhookPerMinute: 300 });
+    expect(config.sentry).toBeNull();
+  });
+
+  it("turns Sentry on with SENTRY_DSN, naming the environment after NODE_ENV unless told", () => {
+    const dsn = "https://public@o0.ingest.sentry.io/0";
+    expect(loadConfig({ ...base, SENTRY_DSN: dsn }).sentry).toEqual({ dsn, environment: "development" });
+    expect(loadConfig({ ...base, SENTRY_DSN: dsn, NODE_ENV: "production" }).sentry?.environment).toBe("production");
+    expect(
+      loadConfig({ ...base, SENTRY_DSN: dsn, NODE_ENV: "production", SENTRY_ENVIRONMENT: "staging", SENTRY_RELEASE: "abc123" })
+        .sentry,
+    ).toEqual({ dsn, environment: "staging", release: "abc123" });
+    expect(() => loadConfig({ ...base, SENTRY_DSN: "not a url" })).toThrow(/SENTRY_DSN/);
+  });
+
+  it("reads Sentry for the worker too", () => {
+    const dsn = "https://public@o0.ingest.sentry.io/0";
+    expect(loadWorkerConfig({ DATABASE_URL: base.DATABASE_URL, SENTRY_DSN: dsn }).sentry).toEqual({
+      dsn,
+      environment: "development",
+    });
   });
 
   it("reads CHAT_RATE_LIMIT within 1-1000 per minute", () => {
@@ -56,6 +76,9 @@ describe("loadConfig", () => {
       AGENT_TIMEOUT_MS: "",
       CHAT_RATE_LIMIT: "",
       WEBHOOK_RATE_LIMIT: "",
+      SENTRY_DSN: "",
+      SENTRY_ENVIRONMENT: "",
+      SENTRY_RELEASE: "",
     };
     expect(loadConfig({ ...base, ...blank })).toEqual(loadConfig(base));
   });
@@ -187,6 +210,7 @@ describe("loadWorkerConfig", () => {
   it("needs only the database, with defaults for Redis and concurrency", () => {
     expect(loadWorkerConfig({ DATABASE_URL: "postgresql://localhost/akonta" })).toEqual({
       logLevel: "info",
+      sentry: null,
       redisUrl: "redis://localhost:6379",
       concurrency: 5,
       reconciliation: null,
@@ -216,7 +240,13 @@ describe("loadWorkerConfig", () => {
         REDIS_URL: "rediss://cache.internal:6380",
         WORKER_CONCURRENCY: "12",
       }),
-    ).toEqual({ logLevel: "info", redisUrl: "rediss://cache.internal:6380", concurrency: 12, reconciliation: null });
+    ).toEqual({
+      logLevel: "info",
+      sentry: null,
+      redisUrl: "rediss://cache.internal:6380",
+      concurrency: 12,
+      reconciliation: null,
+    });
   });
 
   it("reads LOG_LEVEL like the API", () => {

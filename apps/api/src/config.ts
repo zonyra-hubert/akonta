@@ -37,8 +37,40 @@ const logLevelSchema = blankAsUnset(
   z.enum(LOG_LEVELS, { error: `LOG_LEVEL must be one of ${LOG_LEVELS.join(", ")}` }).default("info"),
 );
 
+/**
+ * Sentry error reporting, shared by the API and worker. Off without SENTRY_DSN. The environment
+ * defaults to NODE_ENV (the Docker images set production), else development.
+ */
+const sentryEnvShape = {
+  SENTRY_DSN: blankAsUnset(z.url({ protocol: /^https?$/, error: "SENTRY_DSN must be the DSN URL from Sentry" }).optional()),
+  SENTRY_ENVIRONMENT: blankAsUnset(z.string().regex(/^[\w.-]{1,64}$/, "SENTRY_ENVIRONMENT must be a short name").optional()),
+  SENTRY_RELEASE: blankAsUnset(z.string().max(200).optional()),
+  NODE_ENV: blankAsUnset(z.string().optional()),
+};
+
+export interface SentryConfig {
+  readonly dsn: string;
+  readonly environment: string;
+  readonly release?: string;
+}
+
+function sentryConfig(env: {
+  SENTRY_DSN?: string | undefined;
+  SENTRY_ENVIRONMENT?: string | undefined;
+  SENTRY_RELEASE?: string | undefined;
+  NODE_ENV?: string | undefined;
+}): SentryConfig | null {
+  if (!env.SENTRY_DSN) return null;
+  return {
+    dsn: env.SENTRY_DSN,
+    environment: env.SENTRY_ENVIRONMENT ?? env.NODE_ENV ?? "development",
+    ...(env.SENTRY_RELEASE && { release: env.SENTRY_RELEASE }),
+  };
+}
+
 const envSchema = z.object({
   LOG_LEVEL: logLevelSchema,
+  ...sentryEnvShape,
   PORT: blankAsUnset(z.coerce.number().int().min(1).max(65_535).default(4000)),
   WEB_ORIGIN: blankAsUnset(z.url().default("http://localhost:3000")),
   AUTH_SECRET: z.string().min(16, "AUTH_SECRET must be set (openssl rand -base64 32)"),
@@ -107,6 +139,8 @@ function blankAsUnset<S extends z.ZodType>(schema: S) {
 
 export interface ApiConfig {
   readonly logLevel: LogLevel;
+  /** Where unexpected errors are reported; null when SENTRY_DSN is not set. */
+  readonly sentry: SentryConfig | null;
   readonly port: number;
   /** The web app's origin: allowed by CORS. */
   readonly webOrigin: string;
@@ -182,6 +216,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
   const webOrigin = WEB_ORIGIN.replace(/\/+$/, "");
   return {
     logLevel: LOG_LEVEL,
+    sentry: sentryConfig(parsed.data),
     port: PORT,
     webOrigin,
     serviceTokenKey: deriveServiceTokenKey(AUTH_SECRET),
@@ -209,6 +244,7 @@ const CRON_PATTERN = /^\s*(\S+\s+){4}\S+\s*$/;
 
 const workerEnvSchema = z.object({
   LOG_LEVEL: logLevelSchema,
+  ...sentryEnvShape,
   DATABASE_URL: envSchema.shape.DATABASE_URL,
   REDIS_URL: envSchema.shape.REDIS_URL,
   /** Jobs the worker runs at once. */
@@ -227,6 +263,8 @@ const workerEnvSchema = z.object({
 
 export interface WorkerConfig {
   readonly logLevel: LogLevel;
+  /** Where failed jobs are reported; null when SENTRY_DSN is not set. */
+  readonly sentry: SentryConfig | null;
   readonly redisUrl: string;
   readonly concurrency: number;
   /** Comparing Paystack settlements with the ledger; null when the encryption key is not set. */
@@ -265,6 +303,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
   } = parsed.data;
   return {
     logLevel: LOG_LEVEL,
+    sentry: sentryConfig(parsed.data),
     redisUrl: REDIS_URL,
     concurrency: WORKER_CONCURRENCY,
     reconciliation: PAYSTACK_KEY_ENCRYPTION_KEY
