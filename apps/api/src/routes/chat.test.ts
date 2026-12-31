@@ -191,3 +191,51 @@ describe("POST /v1/chat", () => {
     }
   });
 });
+
+describe("chat rate limit", () => {
+  function limitedApi(limit: number) {
+    const model = new FakeModel(Array.from({ length: limit + 5 }, () => reply("Ask me about your books.")));
+    const books = fakeAgentData();
+    const answerQuestion = createAnswerQuestion({ model, data: books.data, businessName: async () => "Ama's Kitchen" });
+    return { ...createTestApi({ answerQuestion, chatRateLimit: { limit, windowMs: 60_000 } }), model };
+  }
+
+  it("answers up to the limit per business, then 429 CHAT_RATE_LIMITED without calling the model", async () => {
+    const { app, model } = limitedApi(2);
+    expect((await ask(app)).status).toBe(200);
+    const second = await ask(app);
+    expect(second.status).toBe(200);
+    expect(second.get("RateLimit-Remaining")).toBe("0");
+
+    const refused = await ask(app);
+
+    expect(refused.status).toBe(429);
+    expect(refused.get("Retry-After")).toMatch(/^\d+$/);
+    expect(refused.body.error.code).toBe("CHAT_RATE_LIMITED");
+    expect(refused.body.error.message).toMatch(/^You have asked a lot of questions in the last minute\. Try again in \d+ seconds\.$/);
+    expect(model.requests).toHaveLength(2);
+  });
+
+  it("counts each business separately", async () => {
+    const { app } = limitedApi(1);
+    expect((await ask(app, "owner")).status).toBe(200);
+    expect((await ask(app, "owner")).status).toBe(429);
+    expect((await ask(app, "rival")).status).toBe(200);
+  });
+
+  it("counts the streaming endpoint against the same limit", async () => {
+    const { app } = limitedApi(1);
+    expect((await ask(app)).status).toBe(200);
+    const streamed = await request(app)
+      .post(`${PATH}/stream`)
+      .set("Authorization", await bearerFor("owner"))
+      .send(ASK);
+    expect(streamed.status).toBe(429);
+  });
+
+  it("does not count callers it cannot identify", async () => {
+    const { app } = limitedApi(1);
+    for (let i = 0; i < 3; i++) expect((await request(app).post(PATH).send(ASK)).status).toBe(401);
+    expect((await ask(app)).status).toBe(200);
+  });
+});

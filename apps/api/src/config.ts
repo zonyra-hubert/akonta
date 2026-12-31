@@ -3,6 +3,7 @@ import { deriveServiceTokenKey } from "@akonta/service-auth";
 import { z } from "zod";
 import { parseEncryptionKey } from "./crypto/secret-box.js";
 import { LOG_LEVELS, type LogLevel } from "./observability/logger.js";
+import { DEFAULT_CHAT_LIMIT_PER_MINUTE } from "./rate-limit/limits.js";
 
 /** Hosts that never leave the machine, so plain http to them cannot leak a secret in transit. */
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
@@ -88,6 +89,8 @@ const envSchema = z.object({
   AGENT_MAX_STEPS: blankAsUnset(z.coerce.number().int().min(1).max(20).default(6)),
   /** Wall-clock budget for one chat answer, in milliseconds. */
   AGENT_TIMEOUT_MS: blankAsUnset(z.coerce.number().int().min(1_000).max(300_000).default(45_000)),
+  /** Chat questions one business may ask per minute. */
+  CHAT_RATE_LIMIT: blankAsUnset(z.coerce.number().int().min(1).max(1_000).default(DEFAULT_CHAT_LIMIT_PER_MINUTE)),
 });
 
 /**
@@ -125,6 +128,13 @@ export interface ApiConfig {
   readonly redisUrl: string;
   /** The finance agent behind /v1/chat; null when ANTHROPIC_API_KEY is not set. */
   readonly chat: ChatConfig | null;
+  /** Requests per minute, counted in Redis so every API instance shares them. */
+  readonly rateLimits: RateLimitsConfig;
+}
+
+export interface RateLimitsConfig {
+  /** Chat questions per business. */
+  readonly chatPerMinute: number;
 }
 
 /** The Anthropic API's public origin. */
@@ -160,6 +170,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     ANTHROPIC_MODEL,
     AGENT_MAX_STEPS,
     AGENT_TIMEOUT_MS,
+    CHAT_RATE_LIMIT,
   } = parsed.data;
   const webOrigin = WEB_ORIGIN.replace(/\/+$/, "");
   return {
@@ -182,6 +193,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
           timeoutMs: AGENT_TIMEOUT_MS,
         }
       : null,
+    rateLimits: { chatPerMinute: CHAT_RATE_LIMIT },
   };
 }
 

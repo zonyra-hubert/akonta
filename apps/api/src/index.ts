@@ -11,6 +11,8 @@ import { createAnswerQuestion, type AnswerQuestion } from "./chat/answer-questio
 import { loadConfig, type ChatConfig } from "./config.js";
 import { createCreateCustomer } from "./customers/create-customer.js";
 import { createLogger } from "./observability/logger.js";
+import { ONE_MINUTE_MS } from "./rate-limit/limits.js";
+import { RedisRateLimitStore, createRateLimitRedis } from "./rate-limit/redis-store.js";
 import { PrismaCustomerStore } from "./customers/customer-store.js";
 import { createCreateInvoice } from "./invoices/create-invoice.js";
 import { PrismaInvoiceStore } from "./invoices/invoice-store.js";
@@ -73,6 +75,12 @@ const reconciliationQueue = createReconciliationQueue({
   onError: (error) => logger.error({ err: error }, "Reconciliation queue error"),
 });
 
+// Rate limits are counted in Redis, so they hold across every API instance.
+const rateLimitRedis = createRateLimitRedis(config.redisUrl, (error) =>
+  logger.debug({ err: error }, "Rate limit Redis connection error"),
+);
+const rateLimitStore = new RedisRateLimitStore({ redis: rateLimitRedis });
+
 /** The finance agent behind /v1/chat, or null (chat answers 503) without an Anthropic key. */
 function createChat(chat: ChatConfig | null, prisma: PrismaClient, proposals: ActionProposals): AnswerQuestion | null {
   if (!chat) return null;
@@ -117,6 +125,10 @@ const app = createApp({
     agentActions,
     reconciliation: { store: new PrismaReconciliationStore(db), queue: reconciliationQueue },
     answerQuestion: createChat(config.chat, db, createActionProposals({ store: actionStore })),
+    chatRateLimit: {
+      store: rateLimitStore,
+      rule: { limit: config.rateLimits.chatPerMinute, windowMs: ONE_MINUTE_MS },
+    },
   },
   webhooks: {
     receivePaystackWebhook: createReceivePaystackWebhook({
@@ -141,7 +153,12 @@ const server = app.listen(config.port, () => {
 function shutdown(signal: NodeJS.Signals): void {
   logger.info({ signal }, "Shutting down");
   server.close(() => {
-    void Promise.allSettled([eventQueue.close(), reconciliationQueue.close(), disconnectPrisma()]).finally(() => process.exit(0));
+    void Promise.allSettled([
+      eventQueue.close(),
+      reconciliationQueue.close(),
+      rateLimitRedis.quit(),
+      disconnectPrisma(),
+    ]).finally(() => process.exit(0));
   });
 }
 

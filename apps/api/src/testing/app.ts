@@ -23,6 +23,7 @@ import { createReceivePaystackWebhook } from "../webhooks/receive-paystack-webho
 import type { PaymentReminder } from "../reminders/reminder-sender.js";
 import { createSendReminder } from "../reminders/send-reminder.js";
 import type { Logger } from "../observability/logger.js";
+import { InMemoryRateLimitStore, type RateLimitRule } from "../rate-limit/rate-limiter.js";
 import { TEST_TOKEN_KEY, fakeUsers } from "./auth.js";
 import { FakePaystack, TEST_SECRET_KEY } from "./paystack.js";
 
@@ -31,13 +32,16 @@ export interface TestApiOptions {
   readonly answerQuestion?: AnswerQuestion;
   /** Where the API logs; silent unless given (see testing/logs.ts to read lines back). */
   readonly logger?: Logger;
+  /** Caps chat questions per business, counted in memory. No limit unless given. */
+  readonly chatRateLimit?: RateLimitRule;
 }
 
 /**
  * The full API wired to in-memory fakes. Users: "owner" owns biz_1, "rival" owns biz_2,
  * "newcomer" has no business yet.
  */
-export function createTestApi({ answerQuestion, logger }: TestApiOptions = {}) {
+export function createTestApi({ answerQuestion, logger, chatRateLimit }: TestApiOptions = {}) {
+  const rateLimitStore = new InMemoryRateLimitStore();
   const connectionStore = new InMemoryConnectionStore();
   const paystack = new FakePaystack();
   paystack.validKeys.add(TEST_SECRET_KEY);
@@ -98,6 +102,7 @@ export function createTestApi({ answerQuestion, logger }: TestApiOptions = {}) {
       reconciliation: { store: reconciliationStore, queue: reconciliationQueue },
       publicUrl: "https://api.akonta.test",
       ...(answerQuestion && { answerQuestion }),
+      ...(chatRateLimit && { chatRateLimit: { store: rateLimitStore, rule: chatRateLimit } }),
     },
     webhooks: { receivePaystackWebhook: createReceivePaystackWebhook({ connections, events, queue }) },
   });

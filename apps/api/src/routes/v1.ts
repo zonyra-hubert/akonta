@@ -5,6 +5,7 @@ import type { AnswerQuestion } from "../chat/answer-question.js";
 import type { CreateCustomer } from "../customers/create-customer.js";
 import type { InitializePayment } from "../payments/initialize-payment.js";
 import type { PaystackConnections } from "../paystack/connection-service.js";
+import { chatRateLimit, type RouteRateLimit } from "../rate-limit/limits.js";
 import { createActionsRouter } from "./actions.js";
 import { createChatRouter } from "./chat.js";
 import { createCustomersRouter } from "./customers.js";
@@ -25,6 +26,8 @@ export interface V1Dependencies extends InvoiceRouteDependencies {
   readonly publicUrl: string;
   /** The finance agent. Omit or pass null when chat is not configured: /chat answers 503. */
   readonly answerQuestion?: AnswerQuestion | null;
+  /** Caps questions per business. Omit for no limit (tests that do not exercise it). */
+  readonly chatRateLimit?: RouteRateLimit;
   /** Approving and declining what the agent proposed. */
   readonly agentActions: AgentActions;
   /** Settlement reconciliation: the latest run, and asking the worker for a new one. */
@@ -45,7 +48,8 @@ export function createV1Router(deps: V1Dependencies): Router {
   router.use("/payments", requireBusiness, createPaymentsRouter(deps.initializePayment));
   router.use("/customers", requireBusiness, createCustomersRouter(deps.createCustomer));
   router.use("/invoices", requireBusiness, createInvoicesRouter(deps));
-  router.use("/chat", requireBusiness, createChatRouter(deps.answerQuestion ?? null));
+  const chatLimit = deps.chatRateLimit ? [chatRateLimit(deps.chatRateLimit)] : [];
+  router.use("/chat", requireBusiness, ...chatLimit, createChatRouter(deps.answerQuestion ?? null));
   router.use("/actions", requireBusiness, createActionsRouter(deps.agentActions));
   router.use(
     "/reconciliation",

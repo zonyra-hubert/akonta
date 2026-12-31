@@ -21,6 +21,13 @@ describe("loadConfig", () => {
     expect(config.redisUrl).toBe("redis://localhost:6379");
     expect(config.paystackBaseUrl).toBe("https://api.paystack.co");
     expect(config.logLevel).toBe("info");
+    expect(config.rateLimits).toEqual({ chatPerMinute: 20 });
+  });
+
+  it("reads CHAT_RATE_LIMIT within 1-1000 per minute", () => {
+    expect(loadConfig({ ...base, CHAT_RATE_LIMIT: "5" }).rateLimits.chatPerMinute).toBe(5);
+    expect(() => loadConfig({ ...base, CHAT_RATE_LIMIT: "0" })).toThrow(/CHAT_RATE_LIMIT/);
+    expect(() => loadConfig({ ...base, CHAT_RATE_LIMIT: "1.5" })).toThrow(/CHAT_RATE_LIMIT/);
   });
 
   it("reads LOG_LEVEL and rejects levels pino does not have", () => {
@@ -42,6 +49,7 @@ describe("loadConfig", () => {
       ANTHROPIC_MODEL: "",
       AGENT_MAX_STEPS: "",
       AGENT_TIMEOUT_MS: "",
+      CHAT_RATE_LIMIT: "",
     };
     expect(loadConfig({ ...base, ...blank })).toEqual(loadConfig(base));
   });
