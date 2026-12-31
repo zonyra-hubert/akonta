@@ -58,6 +58,7 @@ export class RedisRateLimitStore implements RateLimitStore {
 /**
  * A Redis client for rate limiting. Unlike BullMQ's connection it must not queue commands
  * while disconnected: one quick attempt, then an error, so the limiter can fail open at once.
+ * That includes the moment between start-up and the first connection.
  */
 export function createRateLimitRedis(url: string, onError: (error: Error) => void = () => {}): Redis {
   const redis = new Redis(url, {
