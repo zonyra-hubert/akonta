@@ -230,9 +230,28 @@ The web app never sends a session cookie or key to the API from the browser. Its
 
 `POST /webhooks/paystack/:businessId` sits outside `/v1`: Paystack calls it, so it is authenticated by signature rather than a service token.
 
-Errors always look like `{ "error": { "code": "…", "message": "…" } }`.
+Errors always look like `{ "error": { "code": "…", "message": "…" } }`. Every response carries an `X-Request-Id` (an id-shaped one sent by the caller is kept), which is also on every log line and Sentry event for that request.
 
 Database commands (`db:generate`, `db:migrate`, `db:deploy`, `db:studio`) and the schema conventions are documented in [packages/db](./packages/db/README.md).
+
+### Logs, errors and rate limits
+
+The API and worker log JSON lines to stdout (pino): a level name, an ISO timestamp, the service, the request id and fields such as `businessId`, `status` and `durationMs`, so a log platform can search them without parsing prose. Each request gets one access line; authorization headers, cookies, Paystack signatures and keys are redacted wherever they appear, and query strings are left out. `LOG_LEVEL` sets the threshold; for a readable terminal, pipe through pino-pretty:
+
+```bash
+pnpm --filter @akonta/api dev | pnpm dlx pino-pretty
+```
+
+With `SENTRY_DSN` set, unexpected errors go to Sentry: unhandled 5xx errors, failed chat runs, agent tool and action failures, worker jobs that failed their last attempt (retries are only logged) and failed sweeps. Events are tagged with request, business and job ids only; request bodies, cookies, query strings, auth headers and IP addresses are never sent, because they carry owners' figures and payers' details.
+
+Two limits are counted per minute in Redis, so they hold across every API instance:
+
+| Limit | Default | Setting | Over it |
+| --- | --- | --- | --- |
+| Chat questions per business (`/v1/chat`, `/v1/chat/stream` together) | 20 | `CHAT_RATE_LIMIT` | `429 CHAT_RATE_LIMITED`, shown in the chat as is; no Claude call is made |
+| Paystack deliveries per business webhook URL | 300 | `WEBHOOK_RATE_LIMIT` | `429 RATE_LIMITED`, before the body is read or the signature checked; Paystack retries later |
+
+Counted responses carry `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`, and a 429 adds `Retry-After`. If Redis cannot answer within 250 ms the request goes through and a warning is logged: a Redis blip should not take chat or payments down with it.
 
 ### paystack-mcp
 
@@ -255,7 +274,7 @@ pnpm test                 # unit tests (Vitest) across the workspace
 
 Database integration tests (ledger posting, sign-up and onboarding, the dashboard, Paystack connections, payments, customers and invoices, webhook events and payment posting, reconciliation, the agent's tools) are skipped unless `TEST_DATABASE_URL` points at a throwaway Postgres database, whose schema they wipe and rebuild on every run. See [packages/ledger](./packages/ledger/README.md).
 
-Set `TEST_REDIS_URL` as well to run the end-to-end test that sends a signed webhook over HTTP, through a real BullMQ queue and worker, into the ledger:
+Set `TEST_REDIS_URL` as well to run the end-to-end test that sends a signed webhook over HTTP, through a real BullMQ queue and worker, into the ledger (it also runs the queue and rate limit tests against real Redis, which need only `TEST_REDIS_URL`):
 
 ```bash
 TEST_DATABASE_URL=postgresql://akonta:akonta@localhost:5432/akonta_test \
