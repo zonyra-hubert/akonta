@@ -20,10 +20,17 @@ describe("loadConfig", () => {
     expect(config.publicUrl).toBe("http://localhost:4000");
     expect(config.redisUrl).toBe("redis://localhost:6379");
     expect(config.paystackBaseUrl).toBe("https://api.paystack.co");
+    expect(config.logLevel).toBe("info");
+  });
+
+  it("reads LOG_LEVEL and rejects levels pino does not have", () => {
+    expect(loadConfig({ ...base, LOG_LEVEL: "debug" }).logLevel).toBe("debug");
+    expect(() => loadConfig({ ...base, LOG_LEVEL: "verbose" })).toThrow(/LOG_LEVEL must be one of/);
   });
 
   it("treats every blank optional variable as unset, as Docker Compose passes them", () => {
     const blank = {
+      LOG_LEVEL: "",
       PORT: "",
       WEB_ORIGIN: "",
       PAYSTACK_CALLBACK_URL: "",
@@ -176,6 +183,7 @@ describe("loadWorkerConfig", () => {
     const env = { DATABASE_URL: base.DATABASE_URL };
     const blank = {
       ...env,
+      LOG_LEVEL: "",
       REDIS_URL: "",
       WORKER_CONCURRENCY: "",
       PAYSTACK_KEY_ENCRYPTION_KEY: "",
@@ -195,6 +203,11 @@ describe("loadWorkerConfig", () => {
         WORKER_CONCURRENCY: "12",
       }),
     ).toEqual({ logLevel: "info", redisUrl: "rediss://cache.internal:6380", concurrency: 12, reconciliation: null });
+  });
+
+  it("reads LOG_LEVEL like the API", () => {
+    expect(loadWorkerConfig({ DATABASE_URL: base.DATABASE_URL, LOG_LEVEL: "warn" }).logLevel).toBe("warn");
+    expect(() => loadWorkerConfig({ DATABASE_URL: base.DATABASE_URL, LOG_LEVEL: "loud" })).toThrow(/LOG_LEVEL/);
   });
 
   it("rejects a missing database and out-of-range concurrency", () => {
