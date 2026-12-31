@@ -9,14 +9,17 @@ import { disconnectPrisma, getPrisma } from "@akonta/db";
 import { PrismaLedgerRepository, createLedgerService } from "@akonta/ledger";
 import { createPaystackClient } from "@akonta/paystack";
 import { loadWorkerConfig, type ReconciliationConfig } from "./config.js";
+import { createSentryReporter, noopReporter } from "./observability/error-reporter.js";
+import { reportFinalJobFailures } from "./observability/job-failures.js";
 import { createLogger } from "./observability/logger.js";
 import { createPaystackConnections } from "./paystack/connection-service.js";
 import { PrismaConnectionStore } from "./paystack/connection-store.js";
 import { createProcessPaystackEvent } from "./posting/process-paystack-event.js";
 import { PrismaPostingStore } from "./posting/posting-store.js";
-import { createPaystackEventQueue, redisConnection } from "./posting/queue.js";
+import { PAYSTACK_EVENTS_QUEUE, createPaystackEventQueue, redisConnection } from "./posting/queue.js";
 import { startPaystackEventWorker, sweepWaitingEvents } from "./posting/worker.js";
 import {
+  RECONCILIATION_QUEUE,
   createReconciliationJobHandler,
   createReconciliationQueue,
   startReconciliationWorker,
@@ -29,6 +32,8 @@ const SWEEP_INTERVAL_MS = 60_000;
 
 const config = loadWorkerConfig();
 const logger = createLogger({ service: "akonta-worker", level: config.logLevel });
+// First, so failures from here on are reported.
+const reporter = config.sentry ? createSentryReporter(config.sentry) : noopReporter;
 const db = getPrisma();
 const store = new PrismaPostingStore(db);
 const connection = redisConnection(config.redisUrl);
@@ -45,6 +50,7 @@ const worker = startPaystackEventWorker({
   log: logger.child({ job: "post-paystack-event" }),
   process: createProcessPaystackEvent({ store, ledger: createLedgerService(new PrismaLedgerRepository(db)) }),
 });
+reportFinalJobFailures(worker, reporter, PAYSTACK_EVENTS_QUEUE);
 
 /** The daily settlement reconciliation, or null when the encryption key is not configured. */
 function startReconciliation(settings: ReconciliationConfig | null) {
@@ -78,6 +84,7 @@ function startReconciliation(settings: ReconciliationConfig | null) {
       log,
     }),
   });
+  reportFinalJobFailures(reconciliationWorker, reporter, RECONCILIATION_QUEUE);
   reconciliationQueue
     .scheduleDaily(settings.cron)
     .then(() =>
@@ -95,6 +102,7 @@ async function sweep(): Promise<void> {
     if (count > 0) logger.info({ count }, "Re-queued waiting Paystack events");
   } catch (error) {
     logger.error({ err: error }, "Sweep for waiting Paystack events failed");
+    reporter.capture(error, { tags: { job: "sweep" } });
   }
 }
 
@@ -103,7 +111,10 @@ void sweep();
 const sweepTimer = setInterval(() => void sweep(), SWEEP_INTERVAL_MS);
 
 worker.on("ready", () => {
-  logger.info({ concurrency: config.concurrency }, "akonta-worker posting Paystack events");
+  logger.info(
+    { concurrency: config.concurrency, errorReporting: config.sentry ? config.sentry.environment : "off" },
+    "akonta-worker posting Paystack events",
+  );
 });
 
 let stopping = false;
@@ -115,7 +126,7 @@ function shutdown(signal: NodeJS.Signals): void {
   logger.info({ signal }, "Shutting down after running jobs finish");
   clearInterval(sweepTimer);
   void Promise.allSettled([worker.close(), reconciliation?.worker.close()])
-    .then(() => Promise.allSettled([queue.close(), reconciliation?.queue.close(), disconnectPrisma()]))
+    .then(() => Promise.allSettled([queue.close(), reconciliation?.queue.close(), disconnectPrisma(), reporter.flush()]))
     .finally(() => process.exit(0));
 }
 

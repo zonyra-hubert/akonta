@@ -4,11 +4,12 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { requestContext } from "../observability/request-context.js";
 import { captureLogs } from "../testing/logs.js";
+import { recordingReporter } from "../testing/reporter.js";
 import { HttpError, errorHandler, notFoundHandler, parseOrThrow } from "./errors.js";
 
-function appThrowing(error: unknown, logs = captureLogs()) {
+function appThrowing(error: unknown, logs = captureLogs(), reporter = recordingReporter()) {
   const app = express();
-  app.use(requestContext({ logger: logs.logger }));
+  app.use(requestContext({ logger: logs.logger, reporter }));
   app.use(express.json({ limit: "1kb" }));
   app.post("/boom", () => {
     throw error;
@@ -41,6 +42,23 @@ describe("errorHandler", () => {
         err: expect.objectContaining({ message: "db password is hunter2" }),
       }),
     ]);
+  });
+
+  it("reports unexpected errors with the request id, and nothing else", async () => {
+    const reporter = recordingReporter();
+    const error = new Error("surprise");
+    const response = await request(appThrowing(error, captureLogs(), reporter)).post("/boom");
+    expect(reporter.reports).toEqual([{ error, context: { requestId: response.get("X-Request-Id") } }]);
+  });
+
+  it("reports neither deliberate HttpErrors nor bad requests", async () => {
+    const reporter = recordingReporter();
+    await request(appThrowing(new HttpError(503, "PAYSTACK_UNAVAILABLE", "Down."), captureLogs(), reporter)).post("/boom");
+    await request(appThrowing(new Error("unused"), captureLogs(), reporter))
+      .post("/boom")
+      .set("Content-Type", "application/json")
+      .send("{not json");
+    expect(reporter.reports).toEqual([]);
   });
 
   it("does not log deliberate HttpErrors as errors", async () => {

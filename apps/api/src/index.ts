@@ -10,6 +10,7 @@ import { PrismaUserLookup } from "./auth/prisma-user-lookup.js";
 import { createAnswerQuestion, type AnswerQuestion } from "./chat/answer-question.js";
 import { loadConfig, type ChatConfig } from "./config.js";
 import { createCreateCustomer } from "./customers/create-customer.js";
+import { createSentryReporter, noopReporter } from "./observability/error-reporter.js";
 import { createLogger } from "./observability/logger.js";
 import { ONE_MINUTE_MS } from "./rate-limit/limits.js";
 import { RedisRateLimitStore, createRateLimitRedis } from "./rate-limit/redis-store.js";
@@ -32,6 +33,8 @@ import { createReceivePaystackWebhook } from "./webhooks/receive-paystack-webhoo
 
 const config = loadConfig();
 const logger = createLogger({ service: "akonta-api", level: config.logLevel });
+// First, so failures from here on are reported.
+const errorReporter = config.sentry ? createSentryReporter(config.sentry) : noopReporter;
 const db = getPrisma();
 const paystack = createPaystackConnections({
   store: new PrismaConnectionStore(db),
@@ -61,8 +64,10 @@ const agentActions = createAgentActions({
     businessName,
     onLinkUnavailable: (error) => logger.warn({ err: error }, "Sending a reminder without a payment link"),
   }),
-  onUnexpectedFailure: (error, action) =>
-    logger.error({ err: error, actionId: action.id, kind: action.kind }, "Agent action failed"),
+  onUnexpectedFailure: (error, action) => {
+    logger.error({ err: error, actionId: action.id, kind: action.kind }, "Agent action failed");
+    errorReporter.capture(error, { tags: { action: action.kind } });
+  },
 });
 // Stored webhook events go here; the worker process (src/worker.ts) posts them to the ledger.
 const eventQueue = createPaystackEventQueue({
@@ -93,7 +98,10 @@ function createChat(chat: ChatConfig | null, prisma: PrismaClient, proposals: Ac
     // The agent may propose invoices and reminders; only /v1/actions carries them out.
     proposals,
     toolbox: createToolbox(ALL_TOOLS, {
-      onError: (error, tool) => logger.error({ err: error, tool }, "Agent tool failed"),
+      onError: (error, tool) => {
+        logger.error({ err: error, tool }, "Agent tool failed");
+        errorReporter.capture(error, { tags: { tool } });
+      },
     }),
     businessName,
     limits: { maxSteps: chat.maxSteps, timeoutMs: chat.timeoutMs },
@@ -108,6 +116,7 @@ function createChat(chat: ChatConfig | null, prisma: PrismaClient, proposals: Ac
 
 const app = createApp({
   logger,
+  errorReporter,
   webOrigin: config.webOrigin,
   v1: {
     serviceTokenKey: config.serviceTokenKey,
@@ -149,6 +158,7 @@ const server = app.listen(config.port, () => {
       port: config.port,
       webhookUrl: `${config.publicUrl}/webhooks/paystack/<businessId>`,
       chatModel: config.chat?.model ?? null,
+      errorReporting: config.sentry ? config.sentry.environment : "off",
     },
     config.chat ? "akonta-api listening" : "akonta-api listening (chat off: set ANTHROPIC_API_KEY to turn it on)",
   );
@@ -162,6 +172,7 @@ function shutdown(signal: NodeJS.Signals): void {
       reconciliationQueue.close(),
       rateLimitRedis.quit(),
       disconnectPrisma(),
+      errorReporter.flush(),
     ]).finally(() => process.exit(0));
   });
 }

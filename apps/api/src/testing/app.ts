@@ -22,6 +22,7 @@ import { InMemoryPaystackEventStore } from "../webhooks/event-store.js";
 import { createReceivePaystackWebhook } from "../webhooks/receive-paystack-webhook.js";
 import type { PaymentReminder } from "../reminders/reminder-sender.js";
 import { createSendReminder } from "../reminders/send-reminder.js";
+import type { ErrorReporter } from "../observability/error-reporter.js";
 import type { Logger } from "../observability/logger.js";
 import { InMemoryRateLimitStore, type RateLimitRule } from "../rate-limit/rate-limiter.js";
 import { TEST_TOKEN_KEY, fakeUsers } from "./auth.js";
@@ -36,13 +37,21 @@ export interface TestApiOptions {
   readonly chatRateLimit?: RateLimitRule;
   /** Caps webhook deliveries per business URL, counted in memory. No limit unless given. */
   readonly webhookRateLimit?: RateLimitRule;
+  /** Receives unexpected errors, as Sentry would. Reports nothing unless given. */
+  readonly errorReporter?: ErrorReporter;
 }
 
 /**
  * The full API wired to in-memory fakes. Users: "owner" owns biz_1, "rival" owns biz_2,
  * "newcomer" has no business yet.
  */
-export function createTestApi({ answerQuestion, logger, chatRateLimit, webhookRateLimit }: TestApiOptions = {}) {
+export function createTestApi({
+  answerQuestion,
+  logger,
+  chatRateLimit,
+  webhookRateLimit,
+  errorReporter,
+}: TestApiOptions = {}) {
   const rateLimitStore = new InMemoryRateLimitStore();
   const connectionStore = new InMemoryConnectionStore();
   const paystack = new FakePaystack();
@@ -92,6 +101,7 @@ export function createTestApi({ answerQuestion, logger, chatRateLimit, webhookRa
   const app: Express = createApp({
     databaseCheck: async () => {},
     ...(logger && { logger }),
+    ...(errorReporter && { errorReporter }),
     v1: {
       serviceTokenKey: TEST_TOKEN_KEY,
       users: fakeUsers({ owner: "biz_1", rival: "biz_2", newcomer: null }),

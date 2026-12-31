@@ -1,6 +1,6 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
 import { z } from "zod";
-import { requestLogger } from "../observability/request-context.js";
+import { reportRequestError, requestLogger } from "../observability/request-context.js";
 
 /**
  * Every error response has the same shape, so the web app can handle them uniformly:
@@ -62,6 +62,7 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, req, res, next
   // only surprises deserve a stack trace in the logs.
   if (!(error instanceof HttpError) && httpError.status >= 500) {
     requestLogger(res).error({ err: error, method: req.method }, "Unhandled error");
+    reportRequestError(res, error);
   }
 
   const body: ErrorBody = {

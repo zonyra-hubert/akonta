@@ -2,6 +2,7 @@ import cors from "cors";
 import express, { type Express } from "express";
 import { checkDatabase, pingDatabase, type DatabaseCheck } from "./health.js";
 import { errorHandler, notFoundHandler } from "./http/errors.js";
+import type { ErrorReporter } from "./observability/error-reporter.js";
 import { silentLogger, type Logger } from "./observability/logger.js";
 import { requestContext } from "./observability/request-context.js";
 import { createV1Router, type V1Dependencies } from "./routes/v1.js";
@@ -18,6 +19,8 @@ export interface AppOptions {
   webhooks?: WebhookDependencies;
   /** Access logs and errors go here, one child logger per request. Silent unless given. */
   logger?: Logger;
+  /** Where unexpected errors are reported (Sentry). Reports nothing unless given. */
+  errorReporter?: ErrorReporter;
 }
 
 export function createApp({
@@ -26,12 +29,13 @@ export function createApp({
   v1,
   webhooks,
   logger = silentLogger(),
+  errorReporter,
 }: AppOptions = {}): Express {
   const app = express();
 
   app.disable("x-powered-by");
   // First, so every request (webhooks included) gets an id and an access log line.
-  app.use(requestContext({ logger, quietPaths: ["/health"] }));
+  app.use(requestContext({ logger, quietPaths: ["/health"], ...(errorReporter && { reporter: errorReporter }) }));
   // Before the JSON parser and CORS: webhooks need their raw bodies and come from servers.
   if (webhooks) app.use("/webhooks", createWebhooksRouter(webhooks));
 

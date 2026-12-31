@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { RequestHandler, Response } from "express";
+import { noopReporter, type ErrorReporter } from "./error-reporter.js";
 import { createLogger, type Logger } from "./logger.js";
 
 /** The header a request id arrives in and is echoed back in. */
@@ -19,6 +20,8 @@ declare global {
       /** This request's logger: every line carries its `requestId`. */
       log?: Logger;
       requestId?: string;
+      /** Sends an unexpected error to the error reporter, tagged with this request. */
+      reportError?: (error: unknown) => void;
     }
   }
 }
@@ -30,6 +33,8 @@ export function requestIdFrom(header: string | undefined): string {
 
 export interface RequestContextOptions {
   readonly logger: Logger;
+  /** Where unexpected errors go (Sentry). Reports nothing unless given. */
+  readonly reporter?: ErrorReporter;
   /** Paths answered without an access log line, e.g. a health check polled every few seconds. */
   readonly quietPaths?: readonly string[];
 }
@@ -42,13 +47,18 @@ export interface RequestContextOptions {
  *
  * Mount it first, so even requests refused by later middleware are logged.
  */
-export function requestContext({ logger, quietPaths = [] }: RequestContextOptions): RequestHandler {
+export function requestContext({ logger, reporter = noopReporter, quietPaths = [] }: RequestContextOptions): RequestHandler {
   const quiet = new Set(quietPaths);
   return (req, res, next) => {
     const requestId = requestIdFrom(req.get(REQUEST_ID_HEADER));
     const log = logger.child({ requestId });
     res.locals.requestId = requestId;
     res.locals.log = log;
+    // The business is read when the error happens: authentication runs after this middleware.
+    res.locals.reportError = (error) => {
+      const businessId = res.locals.auth?.businessId ?? undefined;
+      reporter.capture(error, { requestId, ...(businessId && { businessId }) });
+    };
     res.setHeader(REQUEST_ID_HEADER, requestId);
 
     const startedAt = process.hrtime.bigint();
@@ -74,6 +84,11 @@ export function requestContext({ logger, quietPaths = [] }: RequestContextOption
     res.on("close", done);
     next();
   };
+}
+
+/** Reports an unexpected error for this request; a no-op outside {@link requestContext}. */
+export function reportRequestError(res: Response, error: unknown): void {
+  res.locals.reportError?.(error);
 }
 
 let fallbackLogger: Logger | undefined;

@@ -7,6 +7,8 @@ import { FALLBACK_ANSWERS, createAnswerQuestion, type AnswerQuestion } from "../
 import { FakeModel, fakeAgentData, reply, toolCall, type FakeTurn } from "../testing/agent.js";
 import { createTestApi } from "../testing/app.js";
 import { bearerFor } from "../testing/auth.js";
+import { recordingReporter } from "../testing/reporter.js";
+import type { ErrorReporter } from "../observability/error-reporter.js";
 
 const PATH = "/v1/chat/stream";
 const ASK = { messages: [{ role: "user", content: "How much did I make today?" }] };
@@ -22,9 +24,9 @@ function apiWithAgent(turns: readonly FakeTurn[]) {
   return { ...createTestApi({ answerQuestion }), model, books };
 }
 
-function apiFailingWith(error: unknown) {
+function apiFailingWith(error: unknown, errorReporter?: ErrorReporter) {
   const answerQuestion: AnswerQuestion = async () => Promise.reject(error);
-  return createTestApi({ answerQuestion });
+  return createTestApi({ answerQuestion, ...(errorReporter && { errorReporter }) });
 }
 
 async function ask(app: Parameters<typeof request>[0], user = "owner", body: object = ASK) {
@@ -151,6 +153,19 @@ describe("POST /v1/chat/stream", () => {
     const streamed = events(response.text);
     expect(streamed).toEqual([{ type: "error", error: { code, message: expect.any(String) } }]);
     expect(response.text).not.toMatch(/Anthropic API|connection string/);
+  });
+
+  it("reports only unexpected failures, tagged with the request and business", async () => {
+    const reporter = recordingReporter();
+    await ask(apiFailingWith(new ModelError("UNAVAILABLE", "overloaded"), reporter).app);
+    expect(reporter.reports).toEqual([]);
+
+    const error = new Error("tool exploded");
+    const response = await ask(apiFailingWith(error, reporter).app);
+
+    expect(reporter.reports).toEqual([
+      { error, context: { requestId: response.get("X-Request-Id"), businessId: "biz_1" } },
+    ]);
   });
 
   it("keeps the tool events it already sent when the run fails afterwards", async () => {

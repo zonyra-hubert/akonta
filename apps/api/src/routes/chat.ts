@@ -6,7 +6,7 @@ import type { ChatStreamEvent } from "../chat/chat-events.js";
 import { HttpError, parseOrThrow } from "../http/errors.js";
 import { startNdjson } from "../http/ndjson.js";
 import type { Logger } from "../observability/logger.js";
-import { requestLogger } from "../observability/request-context.js";
+import { reportRequestError, requestLogger } from "../observability/request-context.js";
 
 /**
  * `/v1/chat`.
@@ -52,6 +52,8 @@ export function createChatRouter(answerQuestion: AnswerQuestion | null): Router 
       stream.write({ type: "answer", ...answer });
     } catch (error) {
       const failure = toChatHttpError(error, requestLogger(res));
+      // Streamed failures never reach the app's error handler, so surprises are reported here.
+      if (failure === INTERNAL_ERROR) reportRequestError(res, error);
       // A cancelled run has no one left to tell.
       if (failure) stream.write({ type: "error", error: { code: failure.code, message: failure.message } });
     } finally {
