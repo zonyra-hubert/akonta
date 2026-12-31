@@ -56,6 +56,8 @@ export interface PaystackEventQueue {
 
 export interface BullMqEventQueueOptions extends QueueConnection {
   readonly timeoutMs?: number;
+  /** Connection-level errors (Redis gone away). Defaults to console.error. */
+  readonly onError?: (error: Error) => void;
 }
 
 /** The production queue, backed by BullMQ and Redis. */
@@ -63,6 +65,7 @@ export function createPaystackEventQueue({
   connection,
   prefix,
   timeoutMs = DEFAULT_ENQUEUE_TIMEOUT_MS,
+  onError = (error) => console.error(`Paystack event queue: ${error.message}`),
 }: BullMqEventQueueOptions): PaystackEventQueue & { readonly queue: Queue } {
   const queue = new Queue(PAYSTACK_EVENTS_QUEUE, {
     connection,
@@ -71,7 +74,7 @@ export function createPaystackEventQueue({
   });
   // Without a listener, a dropped Redis connection would be an unhandled 'error' event and crash
   // the API. Enqueue calls still fail (and time out) on their own, so logging is enough here.
-  queue.on("error", (error) => console.error(`Paystack event queue: ${error.message}`));
+  queue.on("error", onError);
   return {
     queue,
     async enqueue(eventId) {

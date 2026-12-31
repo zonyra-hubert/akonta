@@ -9,6 +9,7 @@ import { disconnectPrisma, getPrisma } from "@akonta/db";
 import { PrismaLedgerRepository, createLedgerService } from "@akonta/ledger";
 import { createPaystackClient } from "@akonta/paystack";
 import { loadWorkerConfig, type ReconciliationConfig } from "./config.js";
+import { createLogger } from "./observability/logger.js";
 import { createPaystackConnections } from "./paystack/connection-service.js";
 import { PrismaConnectionStore } from "./paystack/connection-store.js";
 import { createProcessPaystackEvent } from "./posting/process-paystack-event.js";
@@ -27,23 +28,28 @@ import { PrismaReconciliationStore } from "./reconciliation/reconciliation-store
 const SWEEP_INTERVAL_MS = 60_000;
 
 const config = loadWorkerConfig();
+const logger = createLogger({ service: "akonta-worker", level: config.logLevel });
 const db = getPrisma();
 const store = new PrismaPostingStore(db);
 const connection = redisConnection(config.redisUrl);
 // Only used by the sweep, to put lost events back on the queue.
-const queue = createPaystackEventQueue({ connection });
+const queue = createPaystackEventQueue({
+  connection,
+  onError: (error) => logger.error({ err: error }, "Paystack event queue error"),
+});
 
 const worker = startPaystackEventWorker({
   connection,
   store,
   concurrency: config.concurrency,
+  log: logger.child({ job: "post-paystack-event" }),
   process: createProcessPaystackEvent({ store, ledger: createLedgerService(new PrismaLedgerRepository(db)) }),
 });
 
 /** The daily settlement reconciliation, or null when the encryption key is not configured. */
 function startReconciliation(settings: ReconciliationConfig | null) {
   if (!settings) {
-    console.log("Reconciliation: off (set PAYSTACK_KEY_ENCRYPTION_KEY for the worker to turn it on)");
+    logger.info("Reconciliation off: set PAYSTACK_KEY_ENCRYPTION_KEY for the worker to turn it on");
     return null;
   }
   const reconciliationStore = new PrismaReconciliationStore(db);
@@ -52,23 +58,32 @@ function startReconciliation(settings: ReconciliationConfig | null) {
     encryptionKey: settings.paystackKeyEncryptionKey,
     createClient: (secretKey) => createPaystackClient({ secretKey, baseUrl: settings.paystackBaseUrl }),
   });
-  const reconciliationQueue = createReconciliationQueue({ connection });
+  const log = logger.child({ job: "reconciliation" });
+  const reconciliationQueue = createReconciliationQueue({
+    connection,
+    onError: (error) => log.error({ err: error }, "Reconciliation queue error"),
+  });
   const reconciliationWorker = startReconciliationWorker({
     connection,
+    log,
     handle: createReconciliationJobHandler({
       reconcile: createReconcileBusiness({
         store: reconciliationStore,
         clientFor: (businessId) => connections.clientFor(businessId),
         periodDays: settings.periodDays,
+        onUnexpectedError: (error, businessId) => log.error({ err: error, businessId }, "Reconciliation failed"),
       }),
       store: reconciliationStore,
       queue: reconciliationQueue,
+      log,
     }),
   });
   reconciliationQueue
     .scheduleDaily(settings.cron)
-    .then(() => console.log(`Reconciliation: daily at "${settings.cron}" (Africa/Accra), ${settings.periodDays} days back`))
-    .catch((error: Error) => console.error(`Could not schedule reconciliation: ${error.message}`));
+    .then(() =>
+      log.info({ cron: settings.cron, timeZone: "Africa/Accra", periodDays: settings.periodDays }, "Reconciliation scheduled"),
+    )
+    .catch((error: Error) => log.error({ err: error }, "Could not schedule reconciliation"));
   return { queue: reconciliationQueue, worker: reconciliationWorker };
 }
 
@@ -77,9 +92,9 @@ const reconciliation = startReconciliation(config.reconciliation);
 async function sweep(): Promise<void> {
   try {
     const count = await sweepWaitingEvents({ store, queue });
-    if (count > 0) console.info(`Re-queued ${count} waiting Paystack event(s).`);
+    if (count > 0) logger.info({ count }, "Re-queued waiting Paystack events");
   } catch (error) {
-    console.error(`Sweep for waiting Paystack events failed: ${(error as Error).message}`);
+    logger.error({ err: error }, "Sweep for waiting Paystack events failed");
   }
 }
 
@@ -88,7 +103,7 @@ void sweep();
 const sweepTimer = setInterval(() => void sweep(), SWEEP_INTERVAL_MS);
 
 worker.on("ready", () => {
-  console.log(`akonta-worker posting Paystack events (concurrency ${config.concurrency})`);
+  logger.info({ concurrency: config.concurrency }, "akonta-worker posting Paystack events");
 });
 
 let stopping = false;
@@ -97,7 +112,7 @@ let stopping = false;
 function shutdown(signal: NodeJS.Signals): void {
   if (stopping) return;
   stopping = true;
-  console.log(`${signal} received, finishing running jobs`);
+  logger.info({ signal }, "Shutting down after running jobs finish");
   clearInterval(sweepTimer);
   void Promise.allSettled([worker.close(), reconciliation?.worker.close()])
     .then(() => Promise.allSettled([queue.close(), reconciliation?.queue.close(), disconnectPrisma()]))

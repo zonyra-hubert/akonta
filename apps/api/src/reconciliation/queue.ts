@@ -51,13 +51,20 @@ export interface ReconciliationQueue {
 }
 
 /** The production queue, backed by BullMQ and Redis. */
-export function createReconciliationQueue({ connection, prefix }: QueueConnection): ReconciliationQueue & {
+export function createReconciliationQueue({
+  connection,
+  prefix,
+  onError = (error) => console.error(`Reconciliation queue: ${error.message}`),
+}: QueueConnection & {
+  /** Connection-level errors (Redis gone away). Defaults to console.error. */
+  readonly onError?: (error: Error) => void;
+}): ReconciliationQueue & {
   readonly queue: Queue;
   /** Adds (or updates) the daily schedule that reconciles every connected business. */
   scheduleDaily(cron?: string): Promise<void>;
 } {
   const queue = new Queue(RECONCILIATION_QUEUE, { connection, ...(prefix ? { prefix } : {}) });
-  queue.on("error", (error) => console.error(`Reconciliation queue: ${error.message}`));
+  queue.on("error", onError);
   return {
     queue,
     async enqueueBusiness(businessId) {

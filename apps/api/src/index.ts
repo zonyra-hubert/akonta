@@ -10,6 +10,7 @@ import { PrismaUserLookup } from "./auth/prisma-user-lookup.js";
 import { createAnswerQuestion, type AnswerQuestion } from "./chat/answer-question.js";
 import { loadConfig, type ChatConfig } from "./config.js";
 import { createCreateCustomer } from "./customers/create-customer.js";
+import { createLogger } from "./observability/logger.js";
 import { PrismaCustomerStore } from "./customers/customer-store.js";
 import { createCreateInvoice } from "./invoices/create-invoice.js";
 import { PrismaInvoiceStore } from "./invoices/invoice-store.js";
@@ -28,6 +29,7 @@ import { PrismaPaystackEventStore } from "./webhooks/event-store.js";
 import { createReceivePaystackWebhook } from "./webhooks/receive-paystack-webhook.js";
 
 const config = loadConfig();
+const logger = createLogger({ service: "akonta-api", level: config.logLevel });
 const db = getPrisma();
 const paystack = createPaystackConnections({
   store: new PrismaConnectionStore(db),
@@ -53,16 +55,23 @@ const agentActions = createAgentActions({
     invoices,
     createPaymentLink,
     // Swap for an email provider's sender to deliver reminders; this one only logs them.
-    sender: createLogReminderSender(),
+    sender: createLogReminderSender((line) => logger.info(line)),
     businessName,
-    onLinkUnavailable: (error) => console.warn("Sending a reminder without a payment link", error),
+    onLinkUnavailable: (error) => logger.warn({ err: error }, "Sending a reminder without a payment link"),
   }),
-  onUnexpectedFailure: (error, action) => console.error(`Agent action ${action.id} (${action.kind}) failed`, error),
+  onUnexpectedFailure: (error, action) =>
+    logger.error({ err: error, actionId: action.id, kind: action.kind }, "Agent action failed"),
 });
 // Stored webhook events go here; the worker process (src/worker.ts) posts them to the ledger.
-const eventQueue = createPaystackEventQueue({ connection: redisConnection(config.redisUrl) });
+const eventQueue = createPaystackEventQueue({
+  connection: redisConnection(config.redisUrl),
+  onError: (error) => logger.error({ err: error }, "Paystack event queue error"),
+});
 // Owners can ask for a reconciliation now; the worker runs it (and the daily one) off this queue.
-const reconciliationQueue = createReconciliationQueue({ connection: redisConnection(config.redisUrl) });
+const reconciliationQueue = createReconciliationQueue({
+  connection: redisConnection(config.redisUrl),
+  onError: (error) => logger.error({ err: error }, "Reconciliation queue error"),
+});
 
 /** The finance agent behind /v1/chat, or null (chat answers 503) without an Anthropic key. */
 function createChat(chat: ChatConfig | null, prisma: PrismaClient, proposals: ActionProposals): AnswerQuestion | null {
@@ -76,19 +85,21 @@ function createChat(chat: ChatConfig | null, prisma: PrismaClient, proposals: Ac
     // The agent may propose invoices and reminders; only /v1/actions carries them out.
     proposals,
     toolbox: createToolbox(ALL_TOOLS, {
-      onError: (error, tool) => console.error(`Agent tool ${tool} failed`, error),
+      onError: (error, tool) => logger.error({ err: error, tool }, "Agent tool failed"),
     }),
     businessName,
     limits: { maxSteps: chat.maxSteps, timeoutMs: chat.timeoutMs },
     // Counts only: the figures may be close to an owner's real ones, which do not belong in logs.
     onWithheld: ({ businessId, unsupportedFigures, corrections }) =>
-      console.warn(
-        `Withheld a chat answer for business ${businessId}: ${unsupportedFigures.length} unsupported figure(s) after ${corrections} correction(s)`,
+      logger.warn(
+        { businessId, unsupportedFigures: unsupportedFigures.length, corrections },
+        "Withheld an ungrounded chat answer",
       ),
   });
 }
 
 const app = createApp({
+  logger,
   webOrigin: config.webOrigin,
   v1: {
     serviceTokenKey: config.serviceTokenKey,
@@ -117,13 +128,18 @@ const app = createApp({
 });
 
 const server = app.listen(config.port, () => {
-  console.log(`akonta-api listening on http://localhost:${config.port}`);
-  console.log(`Paystack webhooks: ${config.publicUrl}/webhooks/paystack/<businessId>`);
-  console.log(config.chat ? `Chat agent: ${config.chat.model}` : "Chat agent: off (set ANTHROPIC_API_KEY to turn it on)");
+  logger.info(
+    {
+      port: config.port,
+      webhookUrl: `${config.publicUrl}/webhooks/paystack/<businessId>`,
+      chatModel: config.chat?.model ?? null,
+    },
+    config.chat ? "akonta-api listening" : "akonta-api listening (chat off: set ANTHROPIC_API_KEY to turn it on)",
+  );
 });
 
 function shutdown(signal: NodeJS.Signals): void {
-  console.log(`${signal} received, shutting down`);
+  logger.info({ signal }, "Shutting down");
   server.close(() => {
     void Promise.allSettled([eventQueue.close(), reconciliationQueue.close(), disconnectPrisma()]).finally(() => process.exit(0));
   });
