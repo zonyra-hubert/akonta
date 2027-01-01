@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { loadConfig, loadWorkerConfig } from "./config.js";
 
 const base = {
-  AUTH_SECRET: "a-long-enough-auth-secret-value",
+  AUTH_SECRET: "a-long-enough-auth-secret-value-for-tests",
   DATABASE_URL: "postgresql://localhost/akonta",
   PAYSTACK_KEY_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
 };

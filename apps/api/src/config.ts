@@ -129,6 +129,45 @@ const envSchema = z.object({
   ),
 });
 
+/** The shortest AUTH_SECRET a production API accepts: 32 characters, what `openssl rand -base64 24` gives. */
+export const MIN_PRODUCTION_AUTH_SECRET_LENGTH = 32;
+
+/** True for an https URL, or for any URL on this machine (Docker Compose, the end-to-end tests). */
+function isHttpsOrLoopback(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return url.protocol === "https:" || LOOPBACK_HOSTS.has(url.hostname);
+}
+
+/**
+ * What a production API (NODE_ENV=production) must not start with, as one message per problem.
+ * Development stays permissive; in production a guessable signing secret would let anyone mint
+ * service tokens for any user, and a plain-http public origin would send session-bound traffic
+ * and Paystack's webhooks across the internet in clear text.
+ */
+export function productionConfigProblems(env: {
+  NODE_ENV?: string | undefined;
+  AUTH_SECRET: string;
+  WEB_ORIGIN: string;
+  API_PUBLIC_URL?: string | undefined;
+  PAYSTACK_CALLBACK_URL?: string | undefined;
+}): string[] {
+  if (env.NODE_ENV !== "production") return [];
+  const problems: string[] = [];
+  if (env.AUTH_SECRET.length < MIN_PRODUCTION_AUTH_SECRET_LENGTH) {
+    problems.push(
+      `AUTH_SECRET must be at least ${MIN_PRODUCTION_AUTH_SECRET_LENGTH} characters in production (openssl rand -base64 32)`,
+    );
+  }
+  const urls = { WEB_ORIGIN: env.WEB_ORIGIN, API_PUBLIC_URL: env.API_PUBLIC_URL, PAYSTACK_CALLBACK_URL: env.PAYSTACK_CALLBACK_URL };
+  for (const [name, value] of Object.entries(urls)) {
+    if (value !== undefined && !isHttpsOrLoopback(value)) {
+      problems.push(`${name} must use https in production unless it points at localhost`);
+    }
+  }
+  return problems;
+}
+
 /**
  * `FOO=` in a .env file means "not set", not "set to the empty string". Docker Compose passes
  * `${FOO:-}` the same way, so every optional variable goes through this.
@@ -136,6 +175,11 @@ const envSchema = z.object({
 function blankAsUnset<S extends z.ZodType>(schema: S) {
   return z.preprocess((value) => (value === "" ? undefined : value), schema);
 }
+
+/** {@link envSchema} plus the production-only rules. */
+const apiEnvSchema = envSchema.superRefine((env, ctx) => {
+  for (const message of productionConfigProblems(env)) ctx.addIssue({ code: "custom", message });
+});
 
 export interface ApiConfig {
   readonly logLevel: LogLevel;
@@ -191,7 +235,7 @@ export interface ChatConfig {
 
 /** @throws Error listing every invalid variable. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
-  const parsed = envSchema.safeParse(env);
+  const parsed = apiEnvSchema.safeParse(env);
   if (!parsed.success) {
     throw new Error(`Invalid API environment:\n${z.prettifyError(parsed.error)}`);
   }
