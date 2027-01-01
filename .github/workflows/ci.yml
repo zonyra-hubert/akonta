@@ -32,6 +32,25 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+  security:
+    name: Secrets and dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+
+      # Every tracked file, so a key pasted into any commit of the pull request fails it here
+      # (findings are redacted: the log never repeats the key).
+      - name: Scan for committed secrets
+        run: pnpm secrets:scan
+
+      # Only what ships (dev tooling is excluded), failing on high and critical advisories.
+      # A new advisory can fail an unrelated pull request: patch it, or hold the fixed version
+      # in pnpm-workspace.yaml's overrides.
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level high
+
   test:
     name: Build and test
     runs-on: ubuntu-latest
