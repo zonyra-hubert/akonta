@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { loadConfig, loadWorkerConfig } from "./config.js";
+import { MIN_PRODUCTION_AUTH_SECRET_LENGTH, loadConfig, loadWorkerConfig, productionConfigProblems } from "./config.js";
 
 const base = {
   AUTH_SECRET: "a-long-enough-auth-secret-value-for-tests",
@@ -203,6 +203,74 @@ describe("loadConfig", () => {
 
   it("rejects a port that is not a port", () => {
     expect(() => loadConfig({ ...base, PORT: "99999" })).toThrow(/PORT/);
+  });
+});
+
+describe("production rules", () => {
+  const production = {
+    ...base,
+    NODE_ENV: "production",
+    AUTH_SECRET: "x".repeat(MIN_PRODUCTION_AUTH_SECRET_LENGTH),
+    WEB_ORIGIN: "https://app.akonta.test",
+    API_PUBLIC_URL: "https://api.akonta.test",
+  };
+
+  it("accepts a production setup with a long secret and https origins", () => {
+    const config = loadConfig(production);
+    expect(config.webOrigin).toBe("https://app.akonta.test");
+    expect(config.publicUrl).toBe("https://api.akonta.test");
+  });
+
+  it("refuses a short AUTH_SECRET in production, which would make service tokens guessable", () => {
+    const short = "x".repeat(MIN_PRODUCTION_AUTH_SECRET_LENGTH - 1);
+    expect(() => loadConfig({ ...production, AUTH_SECRET: short })).toThrow(/AUTH_SECRET must be at least 32 characters/);
+    // The same secret is fine while developing.
+    expect(() => loadConfig({ ...production, AUTH_SECRET: short, NODE_ENV: "development" })).not.toThrow();
+  });
+
+  it.each(["WEB_ORIGIN", "API_PUBLIC_URL", "PAYSTACK_CALLBACK_URL"])("refuses a plain-http %s in production", (name) => {
+    expect(() => loadConfig({ ...production, [name]: "http://akonta.example.com" })).toThrow(
+      new RegExp(`${name} must use https in production`),
+    );
+  });
+
+  it("allows http to localhost in production, as Docker Compose and the end-to-end tests use", () => {
+    const local = {
+      ...production,
+      WEB_ORIGIN: "http://localhost:3000",
+      API_PUBLIC_URL: "http://127.0.0.1:4000",
+      PAYSTACK_CALLBACK_URL: "http://localhost:3000/dashboard",
+    };
+    expect(() => loadConfig(local)).not.toThrow();
+  });
+
+  it("treats the default public URL (http://localhost:PORT) as fine", () => {
+    const { API_PUBLIC_URL: _unset, ...withoutPublicUrl } = production;
+    expect(loadConfig(withoutPublicUrl).publicUrl).toBe("http://localhost:4000");
+  });
+
+  it("lists every problem at once, so one failed boot shows them all", () => {
+    const problems = productionConfigProblems({
+      NODE_ENV: "production",
+      AUTH_SECRET: "short",
+      WEB_ORIGIN: "http://app.example.com",
+      API_PUBLIC_URL: "http://api.example.com",
+    });
+    expect(problems).toHaveLength(3);
+  });
+
+  it("has nothing to say outside production", () => {
+    expect(productionConfigProblems({ AUTH_SECRET: "short", WEB_ORIGIN: "http://app.example.com" })).toEqual([]);
+    expect(productionConfigProblems({ NODE_ENV: "test", AUTH_SECRET: "short", WEB_ORIGIN: "http://x.example" })).toEqual([]);
+  });
+
+  it("does not let a look-alike host pass as localhost", () => {
+    const problems = productionConfigProblems({
+      NODE_ENV: "production",
+      AUTH_SECRET: production.AUTH_SECRET,
+      WEB_ORIGIN: "http://localhost.attacker.example",
+    });
+    expect(problems).toEqual(["WEB_ORIGIN must use https in production unless it points at localhost"]);
   });
 });
 
