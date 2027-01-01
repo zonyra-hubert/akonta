@@ -31,10 +31,12 @@ packages/
   service-auth/ short-lived tokens the web app uses to call the API for a user
   eval-runner/ runs the real agent over seeded books for the eval suite
   mcp/        paystack-mcp: standalone MCP server with read-only Paystack tools
+  secret-scan/ pnpm secrets:scan: fails on credentials or .env files tracked by git
   tsconfig/   shared TypeScript configs
 evals/        Python eval suite: questions with known answers, scored pass/fail
 e2e/          Playwright browser journey, with local Paystack and Claude stand-ins
 docker/       Postgres init script, stack smoke test and checks for compose.yaml and the Dockerfile
+docs/         security: the OWASP Top 10 checklist
 .github/      CI workflow, shared setup action, Dependabot
 ```
 
@@ -253,6 +255,19 @@ Two limits are counted per minute in Redis, so they hold across every API instan
 
 Counted responses carry `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`, and a 429 adds `Retry-After`. If Redis cannot answer within 250 ms the request goes through and a warning is logged: a Redis blip should not take chat or payments down with it.
 
+### Security
+
+[SECURITY.md](./SECURITY.md) says how to report a vulnerability and how every secret is stored; [docs/security/owasp-checklist.md](./docs/security/owasp-checklist.md) maps each OWASP Top 10 risk to the code and tests that handle it, and names what is still open. In short:
+
+- **Business isolation.** The business always comes from the session; every query is scoped by it, and another business's invoice, customer or proposal answers like one that does not exist. `apps/api/src/security/` holds one access-control table every `/v1` route must pass and a two-business suite over the real routes and PostgreSQL.
+- **Headers.** The API answers with `default-src 'none'`, `no-store` and no framing; the web app sends a CSP, framing, referrer and permissions policies, and both send HSTS in production.
+- **Production refuses weak settings.** With `NODE_ENV=production` the API will not start with an `AUTH_SECRET` under 32 characters or plain-http public URLs (localhost excepted).
+- **No secrets in git.** `pnpm secrets:scan` checks every tracked file for Paystack, Anthropic, GitHub, npm, AWS and Slack credentials, private keys and `.env` files, printing only redacted previews:
+
+```bash
+pnpm secrets:scan
+```
+
 ### paystack-mcp
 
 `packages/mcp` is a standalone [MCP](https://modelcontextprotocol.io) server that lets Claude (or any MCP client) read a Paystack account directly: transactions, totals, customers, balances and settlements. It is read-only by construction (its HTTP layer can only send `GET`s), refuses live keys unless `PAYSTACK_ALLOW_LIVE=true`, and reports money as exact minor units plus quotable text.
@@ -323,6 +338,7 @@ Every pull request (and every push to `main`) runs [`.github/workflows/ci.yml`](
 
 | Job | Checks |
 | --- | --- |
+| Secrets and dependency audit | `pnpm secrets:scan` over every tracked file, and `pnpm audit --prod --audit-level high` (patched transitive versions are held under `overrides` in `pnpm-workspace.yaml`) |
 | Lint and typecheck | `pnpm lint` (ESLint: typescript-eslint everywhere, React Hooks and Next.js rules in the web app) and `pnpm typecheck` |
 | Build and test | `pnpm build`, then `pnpm test` with Postgres 16 and Redis 7 service containers, so the database, queue and webhook-to-ledger tests run instead of skipping |
 | Docker Compose stack | Builds every image, starts `docker compose --profile app` with throwaway secrets and runs `docker/smoke.sh` (migrations applied, API healthy against Postgres, worker up, web app serving sign-in) |
@@ -335,6 +351,7 @@ Run the same checks locally before pushing:
 
 ```bash
 pnpm lint && pnpm typecheck && pnpm build && pnpm test
+pnpm secrets:scan && pnpm audit --prod --audit-level high
 pnpm e2e
 pnpm evals:lint && pnpm evals:test
 pnpm evals --min-accuracy 90% --max-hallucination-rate 0   # what CI asks of the live agent
