@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
 
       - name: Lint
@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
 
       # Every tracked file, so a key pasted into any commit of the pull request fails it here
@@ -78,7 +78,7 @@ jobs:
       TEST_DATABASE_URL: postgresql://akonta:akonta@localhost:5432/akonta_test
       TEST_REDIS_URL: redis://localhost:6379/15
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
 
       - name: Build
@@ -105,7 +105,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://akonta:akonta@localhost:5432/akonta?schema=public
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
 
       - name: Validate the schema
@@ -146,7 +146,7 @@ jobs:
       E2E_DATABASE_URL: postgresql://akonta:akonta@localhost:5432/akonta_e2e?schema=public
       E2E_REDIS_URL: redis://localhost:6379/14
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
 
       # The browser matching the pinned @playwright/test, with the system libraries it needs.
@@ -158,7 +158,7 @@ jobs:
 
       - name: Keep the report, traces and screenshots
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: |
@@ -174,7 +174,7 @@ jobs:
     # --profile app up` does locally, then smoke-tests it. Throwaway secrets, so no repository
     # secrets are needed and pull requests from forks run it too.
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Write a throwaway .env
         run: |
@@ -210,9 +210,9 @@ jobs:
     # The suite's own tests (scorer, figure parser, hallucination check, answer key, runner
     # protocol) need neither Node nor an API key; the live eval inside them skips here.
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -255,11 +255,11 @@ jobs:
             echo "present=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         if: steps.key.outputs.present == 'true'
       - uses: ./.github/actions/setup
         if: steps.key.outputs.present == 'true'
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         if: steps.key.outputs.present == 'true'
         with:
           python-version: "3.12"
@@ -283,7 +283,7 @@ jobs:
 
       - name: Keep the full report
         if: always() && steps.key.outputs.present == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: evals-report
           path: evals/results/latest.json
