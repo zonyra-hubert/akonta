@@ -1,6 +1,7 @@
 import path from "node:path";
 import { config } from "dotenv";
 import type { NextConfig } from "next";
+import { webSecurityHeaders } from "./lib/security/headers";
 
 // The monorepo keeps a single .env at the repo root (shared with the API and Prisma).
 // Next.js only reads apps/web/.env*, and has already done so by the time this file
@@ -27,6 +28,11 @@ const nextConfig: NextConfig = {
   }),
   // ESLint runs as its own task (`pnpm lint`, and in CI), so `next build` does not lint again.
   eslint: { ignoreDuringBuilds: true },
+  poweredByHeader: false,
+  // CSP, framing, sniffing, referrer and HSTS headers on every page and route (lib/security/headers.ts).
+  async headers() {
+    return [{ source: "/:path*", headers: webSecurityHeaders({ dev: process.env.NODE_ENV !== "production" }) }];
+  },
 };
 
 export default nextConfig;
