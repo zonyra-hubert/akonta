@@ -11,3 +11,13 @@ onlyBuiltDependencies:
   - esbuild
   - prisma
   - sharp
+
+# Transitive dependencies held at patched versions (`pnpm audit --prod` in CI). Each pins the
+# fixed release within the major the parent asks for; drop a line once the parent ships it.
+overrides:
+  # Next.js pins postcss 8.4.31 for its CSS pipeline (GHSA advisories up to 8.5.22).
+  "postcss@<8.5.23": "^8.5.23"
+  # Prisma's config loader (effect <=3.22.0).
+  "effect@<3.22.1": "^3.22.1"
+  # Prisma's CLI, for MySQL only; Akonta never loads it (mysql2 <=3.24.6, SQL injection).
+  "mysql2@<3.25.0": "^3.25.0"
