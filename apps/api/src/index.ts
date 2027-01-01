@@ -117,6 +117,7 @@ function createChat(chat: ChatConfig | null, prisma: PrismaClient, proposals: Ac
 const app = createApp({
   logger,
   errorReporter,
+  https: config.publicUrl.startsWith("https://"),
   webOrigin: config.webOrigin,
   v1: {
     serviceTokenKey: config.serviceTokenKey,
